@@ -1,0 +1,28 @@
+:root { color-scheme: dark; font: 15px system-ui, sans-serif; color: #edf3ef; background: #11181a; }
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; }
+[hidden] { display: none !important; }
+canvas { display: block; }
+#menu { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; overflow: auto; background: linear-gradient(115deg, #071115d9, #101b1ea0); }
+.panel { width: min(100%, 510px); padding: clamp(22px, 5vw, 40px); border: 1px solid #547071; border-top: 3px solid #ffb658; background: #101b20f5; box-shadow: 0 18px 75px #0007; }
+.station, #hud span { letter-spacing: .14em; font: 600 11px ui-monospace, monospace; color: #b0c6c4; }
+.station { margin: 0; color: #ffb658; }
+h1 { margin: 7px 0; font-size: clamp(32px, 7vw, 56px); line-height: 1; letter-spacing: -.04em; }
+#message { margin: 15px 0; color: #b0c6c4; min-height: 1.4em; }
+.controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 20px 0; }
+.controls div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 3px 8px; border-top: 1px solid #2e4448; padding: 7px 0; }
+dd { margin: 0; color: #c4d3cf; }
+kbd { font: 12px ui-monospace, monospace; padding: 1px 4px; border: 1px solid #668080; border-radius: 3px; color: #edf3ef; }
+button { width: 100%; padding: 12px 16px; border: 0; background: #ffb658; color: #172021; font: 700 15px system-ui, sans-serif; cursor: pointer; }
+button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+button:disabled { opacity: .5; cursor: wait; }
+#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 5px #000; }
+.status, .score, .hint, .ammo { position: absolute; margin: 22px; padding: 10px 14px; background: #0a141bdc; border-top: 1px solid #6c8b8d; }
+.status strong, .score strong { display: block; }
+.score, .ammo { right: 0; text-align: right; }
+.hint, .ammo { bottom: 0; }
+.hint kbd + kbd { margin-left: 8px; }
+#magazine { font: 650 34px ui-monospace, monospace; }
+#action { color: #ffb658; }
+#reticle { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; border-radius: 50%; transform: translate(-50%, -50%); background: white; box-shadow: 0 0 4px #000; }
+#reticle.hit { background: #ffb658; width: 10px; height: 10px; }

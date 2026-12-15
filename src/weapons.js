@@ -1,0 +1,174 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import rifleUrl from '../models/animated_fps_m4a4.glb?url';
+import pistolUrl from '../models/animatedpistol.glb?url';
+
+const configs = [
+  {
+    name: 'Rifle', file: 'animated_fps_m4a4.glb', url: rifleUrl, capacity: 30, reserve: 120,
+    automatic: true, interval: 0.12, eyeHeight: 1.58,
+    hip: { position: [0.105, -0.105, -0.20], pitch: 0.045, yaw: 0.045 },
+    aim: { position: [-0.049, 0.004, -0.001], pitch: -0.007, yaw: 0.002 },
+    sprint: { position: [0.12, -0.16, -0.23], pitch: -0.17, yaw: 0.22, roll: 0.11 },
+    rifleMeshes: ['Object_130', 'Object_132'],
+  },
+  {
+    name: 'Pistol', file: 'animatedpistol.glb', url: pistolUrl, capacity: 12, reserve: 48,
+    automatic: false, interval: 0.24, eyeHeight: 1.56,
+    hip: { position: [0.12, -0.12, -0.13], pitch: 0.065, yaw: 0.12 },
+    aim: { position: [-0.003, 0.005, 0.024], pitch: -0.015, yaw: 0.015 },
+    helper: 'Shapes_101',
+  },
+];
+
+function prepareModel(scene, config) {
+  if (config.rifleMeshes) {
+    // The rifle body and magazine vertices were exported in a different
+    // coordinate space from the skin bind pose. Correct them before skinning.
+    const correction = new THREE.Matrix4().makeScale(-0.0001, -0.0001, -0.0001);
+    for (const name of config.rifleMeshes) {
+      const geometry = scene.getObjectByName(name).geometry;
+      geometry.applyMatrix4(correction);
+      const index = geometry.index;
+      for (let i = 0; i < index.count; i += 3) {
+        const second = index.getX(i + 1);
+        index.setX(i + 1, index.getX(i + 2));
+        index.setX(i + 2, second);
+      }
+      index.needsUpdate = true;
+      const tangents = geometry.getAttribute('tangent');
+      if (tangents) {
+        for (let i = 0; i < tangents.count; i++) tangents.setW(i, -tangents.getW(i));
+        tangents.needsUpdate = true;
+      }
+    }
+  }
+  if (config.helper) {
+    // The authoring camera proxies are meshes and should not render.
+    scene.getObjectByName(config.helper).visible = false;
+  }
+  scene.traverse(node => {
+    if (node.isSkinnedMesh) node.frustumCulled = false;
+  });
+}
+
+function viewPose({ position, pitch, yaw, roll = 0 }) {
+  return {
+    position: new THREE.Vector3(...position),
+    orientation: new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll)),
+  };
+}
+
+class Weapon {
+  constructor(config, { scene, animations }) {
+    this.config = config;
+    this.resetAmmo();
+    this.mount = new THREE.Group();
+    prepareModel(scene, config);
+    const facing = new THREE.Group();
+    // Pivot around the authored eye height so camera offsets never move the rig
+    // relative to the weapon or change how its animations are applied.
+    facing.position.y = -config.eyeHeight;
+    facing.rotation.y = Math.PI;
+    facing.add(scene);
+    this.mount.add(facing);
+    this.mount.visible = false;
+    this.mixer = new THREE.AnimationMixer(scene);
+    this.actions = new Map();
+    for (const clip of animations) {
+      this.actions.set(clip.name.split('|').at(-1), this.mixer.clipAction(clip));
+    }
+    for (const name of ['Hide', 'Reload', 'Shoot', 'Take']) {
+      if (!this.actions.has(name)) throw new Error(`Missing ${name} animation`);
+    }
+    this.hip = viewPose(config.hip);
+    this.aim = viewPose(config.aim);
+    this.sprint = config.sprint ? viewPose(config.sprint) : null;
+    this.mount.position.copy(this.hip.position);
+    this.mount.quaternion.copy(this.hip.orientation);
+    this.finish = null;
+    this.playingActions = new Set();
+    this.transition = null;
+  }
+
+  resetAmmo() {
+    this.ammo = this.config.capacity;
+    this.reserve = this.config.reserve;
+  }
+
+  play(name, { loop = false, duration, pose, done = null, blend = 0 } = {}) {
+    const action = this.actions.get(name);
+    if (!blend) {
+      this.mixer.stopAllAction();
+      this.playingActions.clear();
+      this.transition = null;
+    }
+    const weights = new Map();
+    if (blend) {
+      for (const active of this.playingActions) weights.set(active, active.getEffectiveWeight());
+    }
+    this.finish = done;
+    this.action = action;
+    // A quick reversal can select a clip that is still fading out. Keep
+    // its playhead and take the new blend from the weights of this frame.
+    if (!(weights.get(action) > 0)) {
+      action.reset().setEffectiveTimeScale(1);
+      action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+      action.clampWhenFinished = true;
+      if (duration) action.setDuration(duration);
+      if (pose !== undefined) {
+        action.time = pose * action.getClip().duration;
+        action.paused = true;
+      }
+    }
+    const initialWeight = weights.size ? (weights.get(action) ?? 0) : 1;
+    action.setEffectiveWeight(initialWeight);
+    action.play();
+    this.playingActions.add(action);
+    if (weights.size) {
+      weights.set(action, initialWeight);
+      this.transition = { weights, duration: blend, elapsed: 0 };
+    }
+    this.mixer.update(0);
+  }
+
+  idle(blend = 0) {
+    const hasIdle = this.actions.has('Idle');
+    this.play(hasIdle ? 'Idle' : 'Take', { pose: hasIdle ? 0 : 1, blend });
+  }
+
+  update(dt) {
+    const fade = this.transition;
+    if (fade) {
+      fade.elapsed = Math.min(fade.elapsed + dt, fade.duration);
+      const progress = THREE.MathUtils.smoothstep(fade.elapsed, 0, fade.duration);
+      for (const [action, weight] of fade.weights) {
+        action.setEffectiveWeight(THREE.MathUtils.lerp(weight, Number(action === this.action), progress));
+        if (fade.elapsed === fade.duration && action !== this.action) {
+          action.stop();
+          this.playingActions.delete(action);
+        }
+      }
+      if (fade.elapsed === fade.duration) this.transition = null;
+    }
+    this.mixer.update(dt);
+    if (this.finish && this.action.paused && !this.transition) {
+      const finish = this.finish;
+      this.finish = null;
+      finish();
+    }
+  }
+}
+
+export async function loadWeapons(camera) {
+  const loader = new GLTFLoader();
+  const loaded = await Promise.all(configs.map(async config => {
+    try {
+      return new Weapon(config, await loader.loadAsync(config.url));
+    } catch (error) {
+      throw new Error(`Could not load ${config.file}.`, { cause: error });
+    }
+  }));
+  for (const weapon of loaded) camera.add(weapon.mount);
+  return loaded;
+}

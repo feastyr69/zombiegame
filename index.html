@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Coastal Station | Test Range</title>
+  </head>
+  <body>
+    <div id="viewport"></div>
+    <div id="hud" hidden>
+      <div class="status"><span>COASTAL STATION</span><strong>Test range</strong></div>
+      <div class="score"><span>HITS</span><strong id="hits">0 / 3</strong></div>
+      <div id="reticle" aria-hidden="true"></div>
+      <div class="hint"><kbd>Esc</kbd> Controls <kbd>T</kbd> Reset</div>
+      <div class="ammo"><div id="weapon"></div><strong id="magazine"></strong><span id="reserve"></span><div id="action"></div></div>
+    </div>
+    <main id="menu">
+      <div class="panel">
+        <p class="station">COASTAL STATION</p>
+        <h1 id="title">Test range</h1>
+        <p id="message" role="status">Loading rifle and pistol…</p>
+        <dl class="controls">
+          <div><dt>Move</dt><dd><kbd>W A S D</kbd></dd></div>
+          <div><dt>Look</dt><dd>Mouse</dd></div>
+          <div><dt>Fire</dt><dd>Left mouse</dd></div>
+          <div><dt>Aim</dt><dd>Right mouse</dd></div>
+          <div><dt>Sprint</dt><dd><kbd>Shift</kbd> + <kbd>W</kbd></dd></div>
+          <div><dt>Crouch</dt><dd><kbd>Ctrl</kbd> or <kbd>C</kbd></dd></div>
+          <div><dt>Jump</dt><dd><kbd>Space</kbd></dd></div>
+          <div><dt>Reload</dt><dd><kbd>R</kbd></dd></div>
+          <div><dt>Rifle / Pistol</dt><dd><kbd>1</kbd> / <kbd>2</kbd></dd></div>
+          <div><dt>Reset range</dt><dd><kbd>T</kbd></dd></div>
+          <div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div>
+        </dl>
+        <button id="start" disabled>Start range</button>
+      </div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
