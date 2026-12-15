@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createAimBlur } from './aim-blur.js';
 import { bounds, createRange } from './range.js';
+import { createWeaponAudio } from './weapon-audio.js';
 import { loadWeapons } from './weapons.js';
 import './style.css';
 
@@ -26,6 +27,7 @@ const renderer = createRenderer();
 if (renderer) startRange(renderer);
 
 function startRange(renderer) {
+  const audio = createWeaponAudio();
   const scene = new THREE.Scene();
   const range = createRange(scene);
   const camera = new THREE.PerspectiveCamera(worldFov.ready, 1, 0.04, 85);
@@ -140,10 +142,12 @@ function startRange(renderer) {
   function reload() {
     const weapon = current();
     if (!available() || weapon.ammo === weapon.config.capacity || !weapon.reserve) return;
+    const duration = weapon.config.reloadDuration ?? weapon.actions.get('Reload').getClip().duration;
     const blend = leavingSprint();
     phase = 'reload';
     weapon.play('Reload', {
       blend,
+      duration,
       done() {
         const transferred = Math.min(weapon.reserve, weapon.config.capacity - weapon.ammo);
         weapon.ammo += transferred;
@@ -151,6 +155,7 @@ function startRange(renderer) {
         idle();
       },
     });
+    audio.play(weapon.config.name, 'reload', duration);
     updateHUD();
   }
 
@@ -160,6 +165,7 @@ function startRange(renderer) {
     const blend = leavingSprint();
     phase = 'shoot';
     weapon.ammo--;
+    audio.play(weapon.config.name, 'fire');
     if (range.fire(camera)) hitTime = 0.16;
     weapon.play('Shoot', { duration: weapon.config.interval, blend, done: idle });
     updateHUD();
@@ -254,6 +260,7 @@ function startRange(renderer) {
 
   function showPause() {
     clearInput();
+    audio.setPlaying(false);
     baseFov = worldFov.ready;
     applyAim(0);
     if (started) current().place(0);
@@ -273,6 +280,7 @@ function startRange(renderer) {
     }
     elements.menu.hidden = true;
     elements.hud.hidden = false;
+    audio.setPlaying(true);
     if (!started) {
       started = true;
       take();
@@ -352,6 +360,7 @@ function startRange(renderer) {
       void load();
       return;
     }
+    audio.unlock();
     try {
       if (canvas.requestPointerLock) canvas.requestPointerLock()?.catch(lockError);
       else lockError();

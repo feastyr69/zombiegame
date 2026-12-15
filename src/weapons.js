@@ -6,7 +6,7 @@ import pistolUrl from '../models/animatedpistol.glb?url';
 const configs = [
   {
     name: 'Rifle', file: 'animated_fps_m4a4.glb', url: rifleUrl, capacity: 30, reserve: 120,
-    automatic: true, interval: 0.12, eyeHeight: 1.58,
+    automatic: true, interval: 0.12, reloadDuration: 2.6, eyeHeight: 1.58,
     hip: { position: [0.036, -0.022, 0.0107], pitch: -0.0321, yaw: -0.040 },
     aim: { position: [-0.0465, 0.00308, 0.012], pitch: -0.00047, yaw: 0 },
     sprint: { position: [0.12, -0.16, -0.195], pitch: -0.17, yaw: 0.22, roll: 0.11 },

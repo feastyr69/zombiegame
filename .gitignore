@@ -15,5 +15,9 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Incomplete downloads
+*.crdownload
+*.part
+
 # Large 3D assets
 models/
