@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-const horizon = new THREE.Color(0x28374e);
-const zenith = new THREE.Color(0x0c1426);
+const horizon = new THREE.Color(0x34435a);
+const zenith = new THREE.Color(0x101b30);
 const moonPosition = new THREE.Vector3(-15, 39, -32);
 const fogBeamCount = 2;
 
@@ -155,7 +155,8 @@ function addStreetFog(scene, groundHeight, lamps) {
           float heightDelta = abs(cameraHeight - surfaceHeight) * 0.37;
           float heightDensity = exp(-0.37 * lowHeight)
             * (1.0 - exp(-max(heightDelta, 0.001))) / max(heightDelta, 0.001);
-          float fogOpacity = 1.0 - exp(-fogDistance * (0.017 + 0.095 * heightDensity));
+          float groundHaze = mix(0.025, 0.095, smoothstep(3.0, 18.0, fogDistance));
+          float fogOpacity = 1.0 - exp(-fogDistance * (0.014 + groundHaze * heightDensity));
           gl_FragColor.rgb = mix(gl_FragColor.rgb, streetFogColor, fogOpacity)
             + lampScattering(toSurface / fogDistance, fogDistance);
           #include <tonemapping_fragment>
@@ -175,17 +176,18 @@ export function addNightLighting(scene, groundAt, spawn, viewDistance, streetlig
   scene.background = horizon;
   addSky(scene, viewDistance);
 
-  const skyFill = new THREE.HemisphereLight(0xadc8ff, 0x655b6e, 0.33);
-  const moon = new THREE.DirectionalLight(0xb5cbff, 0.48);
+  const skyFill = new THREE.HemisphereLight(0xb8cced, 0x8b828d, 0.66);
+  const moon = new THREE.DirectionalLight(0xb9ceff, 0.75);
   moon.position.copy(moonPosition);
   cacheShadow(moon, 2048, 3);
   Object.assign(moon.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 105 });
   moon.shadow.camera.updateProjectionMatrix();
   scene.add(skyFill, moon);
 
-  const mainLamp = addLamp(scene, streetlight, groundAt(-12, 12), groundAt(-9, 10), 76);
-  const farLamp = addLamp(scene, streetlight, groundAt(-6, -14), groundAt(-2, -12), 54);
-  const sideLamp = addLamp(scene, streetlight, groundAt(14, -2), groundAt(11, -1), 50);
+  // Follow the building-side shoulders. The brackets reach inward over each lane.
+  const mainLamp = addLamp(scene, streetlight, groundAt(-14.2, 11.5), groundAt(-9.5, 10.5), 76);
+  const farLamp = addLamp(scene, streetlight, groundAt(-4.8, -11.1), groundAt(-8.5, -11.5), 54);
+  const sideLamp = addLamp(scene, streetlight, groundAt(15.9, 4.5), groundAt(11.2, 5.4), 50);
   cacheShadow(mainLamp, 1024, 2);
   mainLamp.shadow.camera.near = 0.2;
   addStreetFog(scene, spawn.y, [mainLamp, farLamp]);
@@ -193,11 +195,17 @@ export function addNightLighting(scene, groundAt, spawn, viewDistance, streetlig
   return { lamps: [mainLamp, farLamp, sideLamp], probePosition: spawn.clone().add(new THREE.Vector3(0, 1.65, 0)) };
 }
 
-export function lightWeaponScene(renderer, world, view, lighting, viewDistance) {
+export function lightWeaponScene(renderer, world, view, viewCamera, lighting, viewDistance) {
   const { lamps, probePosition } = lighting;
-  const fill = new THREE.HemisphereLight(0xb0c9ed, 0x827a86, 0.62);
+  const fill = new THREE.HemisphereLight(0xbcd1ed, 0x97909a, 0.78);
   const moon = new THREE.DirectionalLight(0xc0d3ff, 0.24);
   moon.position.copy(moonPosition);
+  // Fill the sides that face the player even when the world lights are ahead.
+  const key = new THREE.DirectionalLight(0xe0edff, 1.15);
+  key.position.set(-1.5, 1.8, 2.2);
+  key.target.position.set(0, -0.15, -0.55);
+  viewCamera.add(key, key.target);
+
   const street = new THREE.DirectionalLight(0xffd3a0, 0);
   street.position.set(0, 5, 0);
   view.add(fill, moon, street, street.target);
@@ -207,7 +215,7 @@ export function lightWeaponScene(renderer, world, view, lighting, viewDistance) 
     try {
       const probe = generator.fromScene(world, 0, 0.05, viewDistance, { position: probePosition, size: 128 });
       view.environment = probe.texture;
-      view.environmentIntensity = 0.32;
+      view.environmentIntensity = 0.36;
     } finally {
       generator.dispose();
     }
@@ -237,7 +245,7 @@ export function lightWeaponScene(renderer, world, view, lighting, viewDistance) 
       direction.addScaledVector(offset, weight);
     }
     const blend = 1 - Math.exp(-dt * 10);
-    street.intensity = THREE.MathUtils.lerp(street.intensity, Math.min(0.24, contribution * 0.07), blend);
+    street.intensity = THREE.MathUtils.lerp(street.intensity, Math.min(0.32, contribution * 0.065), blend);
     if (contribution > 0) smoothedDirection.lerp(direction.normalize(), blend).normalize();
     street.target.position.copy(eye);
     street.position.copy(eye).addScaledVector(smoothedDirection, 5);

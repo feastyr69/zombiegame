@@ -337,7 +337,7 @@ function startRange(renderer) {
     const results = await Promise.allSettled([
       city ?? loadCity(scene, cityAnisotropy).then(loaded => {
         city = loaded;
-        updateWeaponLighting = lightWeaponScene(renderer, scene, view, city.lighting, cityViewDistance);
+        updateWeaponLighting = lightWeaponScene(renderer, scene, view, viewCamera, city.lighting, cityViewDistance);
         player = createPlayer(city);
         player.getEyePosition(camera.position);
         camera.lookAt(city.targets.firstCenter);

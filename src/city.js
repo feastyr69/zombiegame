@@ -58,7 +58,9 @@ function createTargets(scene, surfaces, groundAt) {
   const steel = new THREE.MeshStandardMaterial({ color: 0x353838, metalness: 0.35, roughness: 0.8 });
   const active = new THREE.MeshStandardMaterial({ color: 0xbb6230, roughness: 0.8 });
   const inactiveColor = new THREE.Color(0x53605c);
-  const center = new THREE.MeshStandardMaterial({ color: 0xe1d3b5, roughness: 0.85 });
+  const center = new THREE.MeshStandardMaterial({
+    color: 0xe1d3b5, roughness: 0.85, emissive: 0xb88755, emissiveIntensity: 0.18,
+  });
   const ray = new THREE.Raycaster();
   const crosshair = new THREE.Vector2();
 

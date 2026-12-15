@@ -57,8 +57,15 @@ function prepareModel(scene, config) {
     if (material.name === 'weapon_rif_m4a4' || material.name === 'None.001') finishes.add(material);
   });
   for (const material of finishes) {
-    material.metalness = material.metalnessMap ? 0.52 : 0.28;
+    material.metalness = material.metalnessMap ? 0.42 : 0.25;
     material.roughness = material.roughnessMap ? 0.78 : 0.48;
+    material.onBeforeCompile = shader => {
+      // Preserve texture detail while giving the darkest parts a little diffuse reflectance.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+        #include <map_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), 0.024);
+      `);
+    };
   }
 }
 
