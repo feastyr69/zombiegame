@@ -11,6 +11,7 @@ const configs = [
     aim: { position: [-0.0465, 0.00308, 0.012], pitch: -0.00047, yaw: 0 },
     sprint: { position: [0.12, -0.16, -0.195], pitch: -0.17, yaw: 0.22, roll: 0.11 },
     rifleMeshes: ['Object_130', 'Object_132'],
+    muzzle: { bone: 'Base_078', position: [-0.0661, 0.2716, -0.4863], forward: [-0.131, 0.421, -0.898], flashScale: 0.095 },
   },
   {
     name: 'Pistol', file: 'animatedpistol.glb', url: pistolUrl, capacity: 12, reserve: 48,
@@ -18,6 +19,7 @@ const configs = [
     hip: { position: [0.098, -0.038, 0.045], pitch: 0.0349, yaw: 0.0662 },
     aim: { position: [-0.00038, 0.00045, 0.115], pitch: -0.00352, yaw: 0.00563, roll: -0.34 },
     helper: 'Shapes_101',
+    muzzle: { bone: 'Base_77', position: [-0.0066, 0.1031, -0.1233], forward: [-0.136, 0.418, -0.898], flashScale: 0.062 },
   },
 ];
 
@@ -47,9 +49,17 @@ function prepareModel(scene, config) {
     // The authoring camera proxies are meshes and should not render.
     scene.getObjectByName(config.helper).visible = false;
   }
+  const finishes = new Set();
   scene.traverse(node => {
-    if (node.isSkinnedMesh) node.frustumCulled = false;
+    if (!node.isSkinnedMesh) return;
+    node.frustumCulled = false;
+    const material = node.material;
+    if (material.name === 'weapon_rif_m4a4' || material.name === 'None.001') finishes.add(material);
   });
+  for (const material of finishes) {
+    material.metalness = material.metalnessMap ? 0.52 : 0.28;
+    material.roughness = material.roughnessMap ? 0.78 : 0.48;
+  }
 }
 
 function viewPose({ position, pitch, yaw, roll = 0 }) {
@@ -70,6 +80,13 @@ class Weapon {
     // relative to the weapon or change how its animations are applied.
     facing.position.y = -config.eyeHeight;
     facing.rotation.y = Math.PI;
+    const { bone, position, forward } = config.muzzle;
+    this.muzzle = new THREE.Object3D();
+    this.muzzle.position.fromArray(position);
+    this.muzzle.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 0, -1), new THREE.Vector3().fromArray(forward).normalize(),
+    );
+    scene.getObjectByName(bone).add(this.muzzle);
     facing.add(scene);
     this.mount.add(facing);
     this.mount.visible = false;
@@ -166,15 +183,22 @@ class Weapon {
   }
 }
 
-export async function loadWeapons(camera) {
+export function createWeaponLoader(camera) {
   const loader = new GLTFLoader();
-  const loaded = await Promise.all(configs.map(async config => {
-    try {
-      return new Weapon(config, await loader.loadAsync(config.url));
-    } catch (error) {
-      throw new Error(`Could not load ${config.file}.`, { cause: error });
-    }
-  }));
-  for (const weapon of loaded) camera.add(weapon.mount);
-  return loaded;
+  const weapons = [];
+  return async function loadWeapons() {
+    const results = await Promise.allSettled(configs.map(async (config, index) => {
+      if (weapons[index]) return;
+      try {
+        const weapon = new Weapon(config, await loader.loadAsync(config.url));
+        camera.add(weapon.mount);
+        weapons[index] = weapon;
+      } catch (error) {
+        throw new Error(`Could not load ${config.file}.`, { cause: error });
+      }
+    }));
+    const errors = results.filter(result => result.status === 'rejected');
+    if (errors.length) throw new Error(errors.map(result => result.reason.message).join(' '));
+    return weapons;
+  };
 }

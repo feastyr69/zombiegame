@@ -21,3 +21,6 @@ Thumbs.db
 
 # Large 3D assets
 models/
+
+# Game assets
+assets/

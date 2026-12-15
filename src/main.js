@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { createAimBlur } from './aim-blur.js';
-import { bounds, createRange } from './range.js';
+import { cityViewDistance, loadCity } from './city.js';
+import { createMuzzleFlash } from './muzzle-flash.js';
+import { lightWeaponScene } from './night-lighting.js';
+import { createPlayer } from './player.js';
 import { createWeaponAudio } from './weapon-audio.js';
-import { loadWeapons } from './weapons.js';
+import { createWeaponLoader } from './weapons.js';
 import './style.css';
 
 const worldFov = { ready: 62, sprint: 64, aim: 38 };
@@ -29,22 +32,21 @@ if (renderer) startRange(renderer);
 function startRange(renderer) {
   const audio = createWeaponAudio();
   const scene = new THREE.Scene();
-  const range = createRange(scene);
-  const camera = new THREE.PerspectiveCamera(worldFov.ready, 1, 0.04, 85);
+  const camera = new THREE.PerspectiveCamera(worldFov.ready, 1, 0.04, cityViewDistance);
   camera.rotation.order = 'YXZ';
-  camera.position.set(0, 1.65, 2.5);
 
   const view = new THREE.Scene();
   const viewCamera = new THREE.PerspectiveCamera(weaponFov.ready, 1, 0.01, 12);
-  const keyLight = new THREE.DirectionalLight(0xfff1e3, 2.45);
-  keyLight.position.set(-2, 4, 2);
-  const fillLight = new THREE.DirectionalLight(0xdce9ff, 0.95);
-  fillLight.position.set(3, 1, 2);
-  view.add(viewCamera, new THREE.HemisphereLight(0xe8efff, 0x90847a, 2.4), keyLight, fillLight);
+  const loadWeapons = createWeaponLoader(viewCamera);
+  view.add(viewCamera);
+  const muzzleFlash = createMuzzleFlash(scene, view);
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.autoClear = false;
+  const cityAnisotropy = THREE.MathUtils.clamp(renderer.capabilities.getMaxAnisotropy(), 1, 8);
   const aimBlur = createAimBlur(renderer);
   const canvas = renderer.domElement;
   elements.viewport.append(canvas);
@@ -67,6 +69,9 @@ function startRange(renderer) {
   const position = new THREE.Vector3();
   const direction = new THREE.Vector3();
   const sway = new THREE.Quaternion();
+  let city;
+  let updateWeaponLighting;
+  let player;
   let weapons;
   let activeIndex = 0;
   let started = false;
@@ -76,9 +81,6 @@ function startRange(renderer) {
   let aiming = false;
   let sprinting = false;
   let jumpRequested = false;
-  let height = 0;
-  let verticalSpeed = 0;
-  let eyeHeight = 1.65;
   let aimAmount = 0;
   let baseFov = worldFov.ready;
   let stride = 0;
@@ -105,7 +107,7 @@ function startRange(renderer) {
     elements.weapon.textContent = weapon.config.name;
     elements.magazine.textContent = weapon.ammo;
     elements.reserve.textContent = ` / ${weapon.reserve}`;
-    elements.hits.textContent = `${range.score} / 3`;
+    elements.hits.textContent = `${city.targets.score} / ${city.targets.targetCount}`;
     elements.action.textContent = phase === 'reload' ? 'Reloading…' :
       weapon.ammo === 0 ? (weapon.reserve ? 'R  Reload' : 'T  Refill ammo') : '';
     elements.reticle.classList.toggle('hit', hitTime > 0);
@@ -166,14 +168,15 @@ function startRange(renderer) {
     phase = 'shoot';
     weapon.ammo--;
     audio.play(weapon.config.name, 'fire');
-    if (range.fire(camera)) hitTime = 0.16;
+    if (city.targets.fire(camera)) hitTime = 0.16;
     weapon.play('Shoot', { duration: weapon.config.interval, blend, done: idle });
+    muzzleFlash.fire(weapon);
     updateHUD();
   }
 
   function reset() {
     if (phase !== 'idle') return;
-    range.reset();
+    city.targets.reset();
     for (const weapon of weapons) weapon.resetAmmo();
     hitTime = 0;
     updateHUD();
@@ -195,32 +198,20 @@ function startRange(renderer) {
   }
 
   function update(dt) {
-    const duck = crouched();
+    const duck = player.setCrouched(crouched(), dt);
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     const wantsSprint = forward > 0 && !duck && !aiming && available() &&
       (keys.has('ShiftLeft') || keys.has('ShiftRight'));
     const ads = aiming && (phase === 'idle' || phase === 'shoot');
     const speed = duck ? 1.9 : wantsSprint ? 6 : ads ? 2.4 : 3.8;
-    direction.set(strafe, 0, -forward).normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, camera.rotation.y);
-    const oldX = camera.position.x;
-    const oldZ = camera.position.z;
-    camera.position.addScaledVector(direction, speed * dt);
-    camera.position.x = THREE.MathUtils.clamp(camera.position.x, bounds.left + 0.32, bounds.right - 0.32);
-    camera.position.z = THREE.MathUtils.clamp(camera.position.z, bounds.back + 0.32, bounds.front - 0.32);
-    const distance = Math.hypot(camera.position.x - oldX, camera.position.z - oldZ);
-
-    if (jumpRequested && height === 0 && !duck) verticalSpeed = 4.1;
+    direction.set(strafe, 0, -forward).normalize()
+      .applyAxisAngle(THREE.Object3D.DEFAULT_UP, camera.rotation.y).multiplyScalar(speed);
+    const distance = player.move(direction, dt, jumpRequested && !duck);
     jumpRequested = false;
-    if (height > 0 || verticalSpeed > 0) {
-      verticalSpeed -= 12 * dt;
-      height = Math.max(0, height + verticalSpeed * dt);
-      if (!height) verticalSpeed = 0;
-    }
+    player.getEyePosition(camera.position);
     const blend = 1 - Math.exp(-14 * dt);
-    eyeHeight = THREE.MathUtils.lerp(eyeHeight, duck ? 1.1 : 1.65, blend);
-    camera.position.y = eyeHeight + height;
-    const takingSteps = distance > 0.00001 && height === 0;
+    const takingSteps = direction.lengthSq() > 0 && distance > 0.00001 && player.grounded;
     sprinting = wantsSprint && (dt > 0 ? takingSteps : sprinting);
     if (takingSteps) stride = (stride + distance * (sprinting ? 2.25 : 2.05)) % (Math.PI * 2);
     baseFov = THREE.MathUtils.lerp(baseFov, sprinting ? worldFov.sprint : worldFov.ready, blend);
@@ -268,7 +259,7 @@ function startRange(renderer) {
     elements.menu.hidden = false;
     if (started) {
       elements.title.textContent = 'Paused';
-      elements.message.textContent = 'Resume to return to the range.';
+      elements.message.textContent = 'Resume to return to the city.';
       elements.start.textContent = 'Resume range';
     }
   }
@@ -342,20 +333,32 @@ function startRange(renderer) {
   async function load() {
     loadingFailed = false;
     elements.start.disabled = true;
-    elements.message.textContent = 'Loading rifle and pistol…';
-    try {
-      weapons = await loadWeapons(viewCamera);
-      elements.message.textContent = 'Hit the three targets and try both weapons.';
-      elements.start.textContent = 'Start range';
-    } catch (error) {
+    elements.message.textContent = 'Loading the city, rifle, and pistol…';
+    const results = await Promise.allSettled([
+      city ?? loadCity(scene, cityAnisotropy).then(loaded => {
+        city = loaded;
+        updateWeaponLighting = lightWeaponScene(renderer, scene, view, city.lighting, cityViewDistance);
+        player = createPlayer(city);
+        player.getEyePosition(camera.position);
+        camera.lookAt(city.targets.firstCenter);
+      }),
+      weapons ?? loadWeapons().then(loaded => { weapons = loaded; }),
+      muzzleFlash.load,
+    ]);
+    const errors = results.filter(result => result.status === 'rejected');
+    if (errors.length) {
       loadingFailed = true;
-      elements.message.textContent = error.message;
+      elements.message.textContent = errors.map(result => result.reason.message).join(' ');
       elements.start.textContent = 'Retry loading';
+    } else {
+      elements.message.textContent = 'Find the three targets and try both weapons.';
+      elements.start.textContent = 'Start range';
     }
     elements.start.disabled = false;
   }
 
   elements.start.addEventListener('click', () => {
+    if (elements.start.disabled) return;
     if (loadingFailed) {
       void load();
       return;
@@ -373,6 +376,10 @@ function startRange(renderer) {
     const dt = lastTime === undefined ? 0 : Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
     if (playing() && started) update(dt);
+    viewCamera.position.copy(camera.position);
+    viewCamera.quaternion.copy(camera.quaternion);
+    updateWeaponLighting?.(camera.position, dt);
+    muzzleFlash.update(now, viewCamera, playing() && started);
     if (!(aimAmount > 0 && aimBlur?.render(scene, camera, aimAmount))) {
       renderer.clear();
       renderer.render(scene, camera);
