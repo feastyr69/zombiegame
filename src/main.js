@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { createAimBlur } from './aim-blur.js';
 import { bounds, createRange } from './range.js';
 import { loadWeapons } from './weapons.js';
 import './style.css';
 
-const worldFov = { ready: 62, sprint: 64, aim: 45 };
+const worldFov = { ready: 62, sprint: 64, aim: 38 };
+const weaponFov = { ready: 57, aim: 50 };
 const sprintBlend = 0.12;
 
 const elements = Object.fromEntries(
@@ -31,7 +33,7 @@ function startRange(renderer) {
   camera.position.set(0, 1.65, 2.5);
 
   const view = new THREE.Scene();
-  const viewCamera = new THREE.PerspectiveCamera(57, 1, 0.01, 12);
+  const viewCamera = new THREE.PerspectiveCamera(weaponFov.ready, 1, 0.01, 12);
   const keyLight = new THREE.DirectionalLight(0xfff1e3, 2.45);
   keyLight.position.set(-2, 4, 2);
   const fillLight = new THREE.DirectionalLight(0xdce9ff, 0.95);
@@ -41,6 +43,7 @@ function startRange(renderer) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.autoClear = false;
+  const aimBlur = createAimBlur(renderer);
   const canvas = renderer.domElement;
   elements.viewport.append(canvas);
   const resize = () => {
@@ -49,6 +52,7 @@ function startRange(renderer) {
       lens.aspect = window.innerWidth / window.innerHeight;
       lens.updateProjectionMatrix();
     }
+    aimBlur?.resize(window.innerWidth, window.innerHeight);
   };
   window.addEventListener('resize', resize);
   resize();
@@ -73,6 +77,8 @@ function startRange(renderer) {
   let height = 0;
   let verticalSpeed = 0;
   let eyeHeight = 1.65;
+  let aimAmount = 0;
+  let baseFov = worldFov.ready;
   let stride = 0;
   let hitTime = 0;
   let lastTime;
@@ -82,6 +88,15 @@ function startRange(renderer) {
   const crouched = () => keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight');
   const available = () => ['idle', 'sprintStart', 'sprint', 'sprintEnd'].includes(phase);
   const leavingSprint = () => phase.startsWith('sprint') || current().transition ? sprintBlend : 0;
+
+  function applyAim(amount) {
+    aimAmount = amount;
+    camera.fov = THREE.MathUtils.lerp(baseFov, worldFov.aim, amount);
+    viewCamera.fov = THREE.MathUtils.lerp(weaponFov.ready, weaponFov.aim, amount);
+    camera.updateProjectionMatrix();
+    viewCamera.updateProjectionMatrix();
+    elements.reticle.style.setProperty('--aim-amount', amount);
+  }
 
   function updateHUD() {
     const weapon = current();
@@ -202,23 +217,24 @@ function startRange(renderer) {
     const takingSteps = distance > 0.00001 && height === 0;
     sprinting = wantsSprint && (dt > 0 ? takingSteps : sprinting);
     if (takingSteps) stride = (stride + distance * (sprinting ? 2.25 : 2.05)) % (Math.PI * 2);
-    const nextFov = ads ? worldFov.aim : sprinting ? worldFov.sprint : worldFov.ready;
-    camera.fov = THREE.MathUtils.lerp(camera.fov, nextFov, blend);
-    camera.updateProjectionMatrix();
+    baseFov = THREE.MathUtils.lerp(baseFov, sprinting ? worldFov.sprint : worldFov.ready, blend);
+    const nextAim = THREE.MathUtils.lerp(aimAmount, Number(ads), blend);
+    applyAim(nextAim < 0.001 ? 0 : nextAim > 0.999 ? 1 : nextAim);
 
     updateSprint();
     const weapon = current();
     const sprintPose = sprinting ? weapon.sprint : null;
-    const pose = ads ? weapon.aim : (sprintPose ?? weapon.hip);
-    position.copy(pose.position);
+    const ready = sprintPose ?? weapon.hip;
+    position.copy(ready.position);
     if (takingSteps && !ads && phase === 'idle') {
       position.x += Math.sin(stride) * (sprintPose ? 0.012 : 0.006);
       position.y += Math.cos(stride * 2) * (sprintPose ? 0.009 : 0.005);
     }
     const roll = sprintPose ? 0.025 * Math.sin(stride) : 0;
-    sway.set(0, 0, Math.sin(roll / 2), Math.cos(roll / 2)).premultiply(pose.orientation);
-    weapon.mount.position.lerp(position, blend);
-    weapon.mount.quaternion.slerp(sway, blend);
+    sway.set(0, 0, Math.sin(roll / 2), Math.cos(roll / 2)).premultiply(ready.orientation);
+    weapon.readyPosition.lerp(position, blend);
+    weapon.readyOrientation.slerp(sway, blend);
+    weapon.place(aimAmount);
     weapon.update(dt);
     if (firing && current().config.automatic) fire();
     if (hitTime > 0) {
@@ -238,6 +254,9 @@ function startRange(renderer) {
 
   function showPause() {
     clearInput();
+    baseFov = worldFov.ready;
+    applyAim(0);
+    if (started) current().place(0);
     elements.hud.hidden = true;
     elements.menu.hidden = false;
     if (started) {
@@ -345,8 +364,10 @@ function startRange(renderer) {
     const dt = lastTime === undefined ? 0 : Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
     if (playing() && started) update(dt);
-    renderer.clear();
-    renderer.render(scene, camera);
+    if (!(aimAmount > 0 && aimBlur?.render(scene, camera, aimAmount))) {
+      renderer.clear();
+      renderer.render(scene, camera);
+    }
     renderer.clearDepth();
     renderer.render(view, viewCamera);
   });

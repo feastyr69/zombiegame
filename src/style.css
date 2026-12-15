@@ -24,5 +24,7 @@ button:disabled { opacity: .5; cursor: wait; }
 .hint kbd + kbd { margin-left: 8px; }
 #magazine { font: 650 34px ui-monospace, monospace; }
 #action { color: #ffb658; }
-#reticle { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; border-radius: 50%; transform: translate(-50%, -50%); background: white; box-shadow: 0 0 4px #000; }
-#reticle.hit { background: #ffb658; width: 10px; height: 10px; }
+#reticle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+#reticle::before, #reticle.hit::after { content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; }
+#reticle::before { width: 4px; height: 4px; background: white; box-shadow: 0 0 4px #000; opacity: calc(1 - var(--aim-amount, 0)); }
+#reticle.hit::after { width: 12px; height: 12px; border: 1px solid #ffb658; box-shadow: 0 0 4px #000; }

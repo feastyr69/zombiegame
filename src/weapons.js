@@ -7,16 +7,16 @@ const configs = [
   {
     name: 'Rifle', file: 'animated_fps_m4a4.glb', url: rifleUrl, capacity: 30, reserve: 120,
     automatic: true, interval: 0.12, eyeHeight: 1.58,
-    hip: { position: [0.0006, -0.0462, 0.0107], pitch: -0.0321, yaw: -0.040 },
-    aim: { position: [-0.049, 0.004, -0.001], pitch: -0.007, yaw: 0.002 },
+    hip: { position: [0.036, -0.022, 0.0107], pitch: -0.0321, yaw: -0.040 },
+    aim: { position: [-0.0465, 0.00308, 0.012], pitch: -0.00047, yaw: 0 },
     sprint: { position: [0.12, -0.16, -0.195], pitch: -0.17, yaw: 0.22, roll: 0.11 },
     rifleMeshes: ['Object_130', 'Object_132'],
   },
   {
     name: 'Pistol', file: 'animatedpistol.glb', url: pistolUrl, capacity: 12, reserve: 48,
     automatic: false, interval: 0.24, eyeHeight: 1.56,
-    hip: { position: [0.075, -0.060, 0.045], pitch: 0.0349, yaw: 0.0662 },
-    aim: { position: [-0.003, 0.005, 0.024], pitch: -0.015, yaw: 0.015 },
+    hip: { position: [0.098, -0.038, 0.045], pitch: 0.0349, yaw: 0.0662 },
+    aim: { position: [-0.00038, 0.00045, 0.04], pitch: -0.00352, yaw: 0.00563, roll: -0.34 },
     helper: 'Shapes_101',
   },
 ];
@@ -84,8 +84,9 @@ class Weapon {
     this.hip = viewPose(config.hip);
     this.aim = viewPose(config.aim);
     this.sprint = config.sprint ? viewPose(config.sprint) : null;
-    this.mount.position.copy(this.hip.position);
-    this.mount.quaternion.copy(this.hip.orientation);
+    this.readyPosition = this.hip.position.clone();
+    this.readyOrientation = this.hip.orientation.clone();
+    this.place(0);
     this.finish = null;
     this.playingActions = new Set();
     this.transition = null;
@@ -94,6 +95,11 @@ class Weapon {
   resetAmmo() {
     this.ammo = this.config.capacity;
     this.reserve = this.config.reserve;
+  }
+
+  place(aimAmount) {
+    this.mount.position.lerpVectors(this.readyPosition, this.aim.position, aimAmount);
+    this.mount.quaternion.slerpQuaternions(this.readyOrientation, this.aim.orientation, aimAmount);
   }
 
   play(name, { loop = false, duration, pose, done = null, blend = 0 } = {}) {
