@@ -16,7 +16,7 @@ const configs = [
     name: 'Pistol', file: 'animatedpistol.glb', url: pistolUrl, capacity: 12, reserve: 48,
     automatic: false, interval: 0.24, eyeHeight: 1.56,
     hip: { position: [0.098, -0.038, 0.045], pitch: 0.0349, yaw: 0.0662 },
-    aim: { position: [-0.00038, 0.00045, 0.04], pitch: -0.00352, yaw: 0.00563, roll: -0.34 },
+    aim: { position: [-0.00038, 0.00045, 0.115], pitch: -0.00352, yaw: 0.00563, roll: -0.34 },
     helper: 'Shapes_101',
   },
 ];
