@@ -7,15 +7,15 @@ const configs = [
   {
     name: 'Rifle', file: 'animated_fps_m4a4.glb', url: rifleUrl, capacity: 30, reserve: 120,
     automatic: true, interval: 0.12, eyeHeight: 1.58,
-    hip: { position: [0.105, -0.105, -0.20], pitch: 0.045, yaw: 0.045 },
+    hip: { position: [0.0006, -0.0462, 0.0107], pitch: -0.0321, yaw: -0.040 },
     aim: { position: [-0.049, 0.004, -0.001], pitch: -0.007, yaw: 0.002 },
-    sprint: { position: [0.12, -0.16, -0.23], pitch: -0.17, yaw: 0.22, roll: 0.11 },
+    sprint: { position: [0.12, -0.16, -0.195], pitch: -0.17, yaw: 0.22, roll: 0.11 },
     rifleMeshes: ['Object_130', 'Object_132'],
   },
   {
     name: 'Pistol', file: 'animatedpistol.glb', url: pistolUrl, capacity: 12, reserve: 48,
     automatic: false, interval: 0.24, eyeHeight: 1.56,
-    hip: { position: [0.12, -0.12, -0.13], pitch: 0.065, yaw: 0.12 },
+    hip: { position: [0.075, -0.060, 0.045], pitch: 0.0349, yaw: 0.0662 },
     aim: { position: [-0.003, 0.005, 0.024], pitch: -0.015, yaw: 0.015 },
     helper: 'Shapes_101',
   },
