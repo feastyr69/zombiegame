@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { addNightLighting } from './night-lighting.js';
+import { addEveningLighting } from './evening-lighting.js';
 import { Octree } from 'three/addons/math/Octree.js';
 import cityUrl from '../models/abandoned_city_street_for_games.glb?url';
 import streetlightUrl from '../models/rusty_streetlight.glb?url';
@@ -176,8 +176,9 @@ export async function loadCity(scene, anisotropy = 1) {
     city.add(outskirts);
     city.updateMatrixWorld(true);
     scene.add(city);
-    const lighting = addNightLighting(scene, groundAt, spawn, cityViewDistance, streetlight);
-    return { targets, spawn, bounds, collision, lighting };
+    const groundBounds = new THREE.Box3().setFromObject(ground);
+    const lighting = addEveningLighting(scene, groundAt, spawn, cityViewDistance, streetlight, bounds, groundBounds);
+    return { targets, spawn, bounds, collision, lighting, occlusionExclusions: [lighting.sky, ...fencePanels] };
   } catch (error) {
     if (error.message === 'Could not load rusty_streetlight.glb.') throw error;
     throw new Error('Could not load abandoned_city_street_for_games.glb.', { cause: error });

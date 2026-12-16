@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { createAimBlur } from './aim-blur.js';
 import { cityViewDistance, loadCity } from './city.js';
 import { createMuzzleFlash } from './muzzle-flash.js';
-import { lightWeaponScene } from './night-lighting.js';
+import { lightWeaponScene } from './evening-lighting.js';
 import { createPlayer } from './player.js';
+import { createRenderPipeline } from './render-pipeline.js';
 import { createWeaponAudio } from './weapon-audio.js';
 import { createWeaponLoader } from './weapons.js';
 import './style.css';
@@ -44,10 +44,11 @@ function startRange(renderer) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
+  // Three r185 uses radius-controlled PCF for soft shadows.
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.autoClear = false;
   const cityAnisotropy = THREE.MathUtils.clamp(renderer.capabilities.getMaxAnisotropy(), 1, 8);
-  const aimBlur = createAimBlur(renderer);
+  const renderPipeline = createRenderPipeline(renderer, scene, camera);
   const canvas = renderer.domElement;
   elements.viewport.append(canvas);
   const resize = () => {
@@ -56,7 +57,7 @@ function startRange(renderer) {
       lens.aspect = window.innerWidth / window.innerHeight;
       lens.updateProjectionMatrix();
     }
-    aimBlur?.resize(window.innerWidth, window.innerHeight);
+    renderPipeline?.resize(window.innerWidth, window.innerHeight);
   };
   window.addEventListener('resize', resize);
   resize();
@@ -380,7 +381,7 @@ function startRange(renderer) {
     viewCamera.quaternion.copy(camera.quaternion);
     updateWeaponLighting?.(camera.position, dt);
     muzzleFlash.update(now, viewCamera, playing() && started);
-    if (!(aimAmount > 0 && aimBlur?.render(scene, camera, aimAmount))) {
+    if (!city || !renderPipeline?.render(aimAmount, city.occlusionExclusions)) {
       renderer.clear();
       renderer.render(scene, camera);
     }

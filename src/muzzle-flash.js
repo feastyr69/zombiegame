@@ -9,6 +9,8 @@ const lightDuration = 34;
 export function createMuzzleFlash(world, view) {
   const weaponLight = new THREE.PointLight(0xffaa55, 0, 2, 2);
   const worldLight = new THREE.PointLight(0xffaa55, 0, 4, 2);
+  weaponLight.castShadow = false;
+  worldLight.castShadow = false;
   view.add(weaponLight);
   world.add(worldLight);
 
