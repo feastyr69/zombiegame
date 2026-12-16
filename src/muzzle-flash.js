@@ -3,16 +3,23 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import flashModelUrl from '../assets/jkm_muzzleflash/muzzleflash.obj?url';
 import flashTextureUrl from '../assets/jkm_muzzleflash/muzzleflash.png?url';
 
-const flashDuration = 62;
-const lightDuration = 50;
+const flashDuration = 52;
+const lightDuration = 46;
 
 export function createMuzzleFlash(scene, viewLayer) {
-  const light = new THREE.PointLight(0xffaa55, 0, 4, 2);
+  const light = new THREE.PointLight(0xffae62, 0, 1.75, 2);
   light.layers.enable(viewLayer);
+  light.visible = false;
+  light.castShadow = true;
+  light.shadow.autoUpdate = false;
+  light.shadow.mapSize.setScalar(256);
+  light.shadow.camera.near = 0.025;
+  light.shadow.bias = -0.0002;
+  light.shadow.normalBias = 0.003;
   scene.add(light);
   const position = new THREE.Vector3();
   const rotation = new THREE.Quaternion();
-  const lightDirection = new THREE.Vector3();
+  const emitterRay = new THREE.Ray();
   const twist = new THREE.Quaternion();
   const flashAxis = new THREE.Vector3(0, 0, -1);
   const barrelDirection = new THREE.Vector3();
@@ -22,6 +29,9 @@ export function createMuzzleFlash(scene, viewLayer) {
   let weapon;
   let firstFrame;
   let roll;
+  let pulse = 0;
+  let rifle = false;
+  let collision;
   const load = Promise.allSettled([
     new OBJLoader().loadAsync(flashModelUrl),
     new THREE.TextureLoader().loadAsync(flashTextureUrl),
@@ -38,12 +48,11 @@ export function createMuzzleFlash(scene, viewLayer) {
     // The supplied texture has a black background and the mesh points down local -Z.
     material = new THREE.MeshBasicMaterial({
       map: texture.value,
-      color: 0xffdfb0,
+      color: new THREE.Color(0xffc890).multiplyScalar(3.2),
       side: THREE.DoubleSide,
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      toneMapped: false,
     });
     material.onBeforeCompile = shader => {
       shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
@@ -66,7 +75,7 @@ export function createMuzzleFlash(scene, viewLayer) {
     const uv = face.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setY(i, 0.48 + uv.getY(i) * 0.52);
     const coreMaterial = material.clone();
-    coreMaterial.color.setHex(0xffebce);
+    coreMaterial.color.setHex(0xffebce).multiplyScalar(5);
     coreMaterial.onBeforeCompile = shader => {
       shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
         #include <map_fragment>
@@ -82,6 +91,15 @@ export function createMuzzleFlash(scene, viewLayer) {
 
   return {
     load,
+    setCollision(octree) {
+      collision = octree;
+      light.visible = true;
+      light.shadow.needsUpdate = true;
+    },
+    setViewPass(viewPass) {
+      const gain = viewPass ? (rifle ? 0.23 : 0.16) : (rifle ? 0.48 : 0.3);
+      light.intensity = gain * pulse;
+    },
     fire(firingWeapon) {
       weapon = firingWeapon;
       firstFrame = undefined;
@@ -94,29 +112,38 @@ export function createMuzzleFlash(scene, viewLayer) {
       if (elapsed >= flashDuration) weapon = undefined;
       const active = Boolean(weapon?.mount.visible);
       const flashFade = 1 - THREE.MathUtils.smoothstep(elapsed, 12, flashDuration);
-      light.intensity = active ? 2 * Math.max(1 - elapsed / lightDuration, 0) ** 2 : 0;
+      pulse = active ? Math.max(1 - elapsed / lightDuration, 0) ** 2 : 0;
       if (mesh) mesh.visible = core.visible = active;
       if (!active) return;
 
       weapon.muzzle.getWorldPosition(position);
       weapon.muzzle.getWorldQuaternion(rotation);
       barrelDirection.copy(flashAxis).applyQuaternion(rotation);
-      light.position.copy(position).addScaledVector(barrelDirection, 0.15);
-      if (!mesh) return;
+      rifle = weapon.config.automatic;
       const scale = weapon.config.muzzle.flashScale * (0.85 + 0.15 * flashFade);
+      light.distance = rifle ? 1.75 : 1.3;
+      light.position.copy(position).addScaledVector(barrelDirection, scale * 1.05);
+      emitterRay.origin.copy(camera.position);
+      emitterRay.direction.subVectors(light.position, camera.position);
+      const emitterDistance = emitterRay.direction.length();
+      emitterRay.direction.normalize();
+      const obstruction = collision?.rayIntersect(emitterRay);
+      if (obstruction && obstruction.distance < emitterDistance) {
+        emitterRay.at(Math.max(0, obstruction.distance - 0.035), light.position);
+      }
+      light.shadow.needsUpdate = pulse > 0;
+      if (!mesh) return;
       twist.setFromAxisAngle(flashAxis, roll);
       mesh.position.copy(position);
       mesh.quaternion.copy(rotation).multiply(twist);
-      mesh.scale.setScalar(scale);
-      material.opacity = 0.52 * flashFade;
+      mesh.scale.setScalar(scale * 0.8);
+      material.opacity = 0.42 * flashFade;
 
       // Face the player so the bright core is visible looking straight down the sights.
-      lightDirection.subVectors(camera.position, position).normalize();
-      core.position.copy(position).addScaledVector(barrelDirection, scale * 0.72)
-        .addScaledVector(lightDirection, scale * 0.12);
+      core.position.copy(position).addScaledVector(barrelDirection, scale * 1.0);
       core.quaternion.copy(camera.quaternion).multiply(twist);
-      core.scale.setScalar(scale * 0.82);
-      core.material.opacity = flashFade;
+      core.scale.setScalar(scale * 0.59);
+      core.material.opacity = 0.76 * flashFade;
     },
   };
 }

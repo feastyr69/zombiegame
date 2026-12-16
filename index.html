@@ -11,7 +11,11 @@
       <div class="status"><span>ABANDONED CITY</span><strong>Test range</strong></div>
       <div class="score"><span>HITS</span><strong id="hits">0 / 3</strong></div>
       <div id="reticle" aria-hidden="true"></div>
-      <div class="hint"><kbd>Esc</kbd> Controls <kbd>T</kbd> Reset</div>
+      <div class="hint">
+        <div class="stamina-label"><label for="stamina">STAMINA</label><span id="stamina-status" hidden>EXHAUSTED</span></div>
+        <progress id="stamina" max="100" value="100"></progress>
+        <div><kbd>Esc</kbd> Controls <kbd>T</kbd> Reset</div>
+      </div>
       <div class="ammo"><div id="weapon"></div><strong id="magazine"></strong><span id="reserve"></span><div id="action"></div></div>
     </div>
     <main id="menu">

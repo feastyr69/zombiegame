@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { cityViewDistance, loadCity } from './city.js';
 import { createDaylight } from './daylight.js';
+import { createFrameEffects } from './frame-effects.js';
 import { createMuzzleFlash } from './muzzle-flash.js';
 import { createPlayer } from './player.js';
+import { PlayerFeel, sprintSpeed } from './player-feel.js';
 import { createWeaponAudio } from './weapon-audio.js';
 import { createWeaponLoader } from './weapons.js';
 import './style.css';
 
-const worldFov = { ready: 62, sprint: 64, aim: 38 };
+const worldFov = { ready: 62, sprint: 66, aim: 38 };
 const weaponFov = { ready: 57, aim: 50 };
 const sprintBlend = 0.12;
 const renderScales = [1, 0.85, 0.7];
@@ -15,7 +17,7 @@ const viewLayer = 1;
 
 const elements = Object.fromEntries(
   ['viewport', 'menu', 'title', 'message', 'start', 'lighting', 'hud', 'weapon', 'magazine', 'reserve',
-    'action', 'hits', 'reticle'].map(id => [id, document.getElementById(id)]),
+    'action', 'hits', 'reticle', 'stamina', 'stamina-status'].map(id => [id, document.getElementById(id)]),
 );
 
 function createRenderer() {
@@ -42,8 +44,26 @@ function startRange(renderer) {
   const shadowCamera = new THREE.ArrayCamera([camera]);
   shadowCamera.layers.enable(viewLayer);
   scene.add(viewCamera);
-  const loadWeapons = createWeaponLoader(viewCamera);
+  const weaponLights = new THREE.Group();
+  for (const [position, color, intensity] of [
+    [[-0.55, 0.85, 0.95], 0xffefe2, 2.3],
+    [[0.65, 0.55, -1.2], 0xa6c7f3, 1.1],
+  ]) {
+    const light = new THREE.DirectionalLight(color, intensity);
+    light.layers.set(viewLayer);
+    light.position.fromArray(position);
+    light.target.position.set(0, -0.2, -0.55);
+    weaponLights.add(light, light.target);
+  }
+  const weaponBounce = new THREE.HemisphereLight(0xdbe5ef, 0xb8a696, 0.45);
+  weaponBounce.layers.set(viewLayer);
+  weaponLights.add(weaponBounce);
+  weaponLights.visible = false;
+  viewCamera.add(weaponLights);
+  const anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const loadWeapons = createWeaponLoader(viewCamera, Math.min(anisotropy, 16));
   const muzzleFlash = createMuzzleFlash(scene, viewLayer);
+  const frameEffects = createFrameEffects(renderer);
   let editingLighting = false;
   const daylight = createDaylight(renderer, scene, camera, viewLayer, closeLighting);
 
@@ -66,7 +86,7 @@ function startRange(renderer) {
 
   renderer.setClearColor(0x151515);
   renderer.autoClear = false;
-  const cityAnisotropy = THREE.MathUtils.clamp(renderer.capabilities.getMaxAnisotropy(), 1, 8);
+  const cityAnisotropy = THREE.MathUtils.clamp(anisotropy, 1, 8);
   const canvas = renderer.domElement;
   elements.viewport.append(canvas);
   let scaleIndex = 0;
@@ -93,7 +113,10 @@ function startRange(renderer) {
   ]);
   const position = new THREE.Vector3();
   const direction = new THREE.Vector3();
+  const velocity = new THREE.Vector3();
+  const eye = new THREE.Vector3();
   const sway = new THREE.Quaternion();
+  const feel = new PlayerFeel();
   let city;
   let player;
   let weapons;
@@ -107,7 +130,8 @@ function startRange(renderer) {
   let jumpRequested = false;
   let aimAmount = 0;
   let baseFov = worldFov.ready;
-  let stride = 0;
+  let lookYaw = 0;
+  let lookPitch = 0;
   let hitTime = 0;
   let lastTime;
 
@@ -124,6 +148,17 @@ function startRange(renderer) {
     camera.updateProjectionMatrix();
     viewCamera.updateProjectionMatrix();
     elements.reticle.style.setProperty('--aim-amount', amount);
+  }
+
+  function applyCameraPose() {
+    player.getEyePosition(eye);
+    feel.applyCamera(camera, eye, lookYaw, lookPitch, aimAmount);
+  }
+
+  function updateStaminaHUD() {
+    const value = Math.round(feel.stamina * 100);
+    if (elements.stamina.value !== value) elements.stamina.value = value;
+    elements['stamina-status'].toggleAttribute('hidden', !feel.exhausted);
   }
 
   function updateHUD() {
@@ -193,6 +228,7 @@ function startRange(renderer) {
     weapon.ammo--;
     audio.play(weapon.config.name, 'fire');
     if (city.targets.fire(camera)) hitTime = 0.16;
+    feel.fire(weapon.config.recoil);
     weapon.play('Shoot', { duration: weapon.config.interval, blend, done: idle });
     muzzleFlash.fire(weapon);
     updateHUD();
@@ -202,6 +238,8 @@ function startRange(renderer) {
     if (phase !== 'idle') return;
     city.targets.reset();
     for (const weapon of weapons) weapon.resetAmmo();
+    feel.refillStamina();
+    updateStaminaHUD();
     hitTime = 0;
     updateHUD();
   }
@@ -225,37 +263,41 @@ function startRange(renderer) {
     const duck = player.setCrouched(crouched(), dt);
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
-    const wantsSprint = forward > 0 && !duck && !aiming && available() &&
-      (keys.has('ShiftLeft') || keys.has('ShiftRight'));
+    const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const jump = jumpRequested && !duck;
+    const wantsSprint = shiftHeld && forward > 0 && !duck && !aiming && available() &&
+      !feel.exhausted && player.grounded && !jump;
     const ads = aiming && (phase === 'idle' || phase === 'shoot');
-    const speed = duck ? 1.9 : wantsSprint ? 6 : ads ? 2.4 : 3.8;
+    const speed = duck ? 1.9 : wantsSprint ? sprintSpeed : ads ? 2.4 : 3.8;
     direction.set(strafe, 0, -forward).normalize()
-      .applyAxisAngle(THREE.Object3D.DEFAULT_UP, camera.rotation.y).multiplyScalar(speed);
-    const distance = player.move(direction, dt, jumpRequested && !duck);
-    jumpRequested = false;
-    player.getEyePosition(camera.position);
+      .applyAxisAngle(THREE.Object3D.DEFAULT_UP, lookYaw).multiplyScalar(speed);
+    if (dt > 0) {
+      const groundAcceleration = direction.lengthSq() > 0 ? 12 : 18;
+      const acceleration = player.grounded ? groundAcceleration : 4;
+      velocity.lerp(direction, 1 - Math.exp(-acceleration * dt));
+      if (velocity.lengthSq() < 0.000001) velocity.set(0, 0, 0);
+      const distance = player.move(velocity, dt, jump);
+      jumpRequested = false;
+      sprinting = feel.update(dt, { distance, grounded: player.grounded, sprint: wantsSprint, shiftHeld, crouched: duck });
+      updateStaminaHUD();
+    }
+
     const blend = 1 - Math.exp(-14 * dt);
-    const takingSteps = direction.lengthSq() > 0 && distance > 0.00001 && player.grounded;
-    sprinting = wantsSprint && (dt > 0 ? takingSteps : sprinting);
-    if (takingSteps) stride = (stride + distance * (sprinting ? 2.25 : 2.05)) % (Math.PI * 2);
     baseFov = THREE.MathUtils.lerp(baseFov, sprinting ? worldFov.sprint : worldFov.ready, blend);
     const nextAim = THREE.MathUtils.lerp(aimAmount, Number(ads), blend);
     applyAim(nextAim < 0.001 ? 0 : nextAim > 0.999 ? 1 : nextAim);
+    applyCameraPose();
 
     updateSprint();
     const weapon = current();
     const sprintPose = sprinting ? weapon.sprint : null;
     const ready = sprintPose ?? weapon.hip;
     position.copy(ready.position);
-    if (takingSteps && !ads && phase === 'idle') {
-      position.x += Math.sin(stride) * (sprintPose ? 0.012 : 0.006);
-      position.y += Math.cos(stride * 2) * (sprintPose ? 0.009 : 0.005);
-    }
-    const roll = sprintPose ? 0.025 * Math.sin(stride) : 0;
+    const roll = feel.applyWeapon(position, sprintPose);
     sway.set(0, 0, Math.sin(roll / 2), Math.cos(roll / 2)).premultiply(ready.orientation);
     weapon.readyPosition.lerp(position, blend);
     weapon.readyOrientation.slerp(sway, blend);
-    weapon.place(aimAmount);
+    weapon.place(aimAmount, feel.kick.value);
     weapon.update(dt);
     if (firing && current().config.automatic) fire();
     if (hitTime > 0) {
@@ -271,6 +313,8 @@ function startRange(renderer) {
     aiming = false;
     sprinting = false;
     jumpRequested = false;
+    velocity.set(0, 0, 0);
+    feel.clearMotion();
     lastTime = undefined;
   }
 
@@ -280,7 +324,11 @@ function startRange(renderer) {
     baseFov = worldFov.ready;
     applyAim(0);
     if (started) {
-      current().place(0);
+      applyCameraPose();
+      const weapon = current();
+      weapon.readyPosition.copy(weapon.hip.position);
+      weapon.readyOrientation.copy(weapon.hip.orientation);
+      weapon.place(0);
       renderer.shadowMap.needsUpdate = true;
     }
     elements.hud.hidden = true;
@@ -338,11 +386,10 @@ function startRange(renderer) {
   window.addEventListener('keyup', event => keys.delete(event.code));
   document.addEventListener('mousemove', event => {
     if (!playing()) return;
-    const sensitivity = aiming ? 0.00135 : 0.0021;
-    camera.rotation.y -= event.movementX * sensitivity;
-    camera.rotation.x = THREE.MathUtils.clamp(
-      camera.rotation.x - event.movementY * sensitivity, -1.48, 1.48,
-    );
+    const sensitivity = THREE.MathUtils.lerp(0.0021, 0.00135, aimAmount);
+    lookYaw -= event.movementX * sensitivity;
+    lookPitch = THREE.MathUtils.clamp(lookPitch - event.movementY * sensitivity, -1.48, 1.48);
+    applyCameraPose();
   });
   canvas.addEventListener('mousedown', event => {
     if (!playing()) return;
@@ -366,10 +413,13 @@ function startRange(renderer) {
       city ?? loadCity(scene, cityAnisotropy).then(loaded => {
         city = loaded;
         daylight.setCity(city);
+        muzzleFlash.setCollision(city.collision);
         elements.lighting.disabled = false;
         player = createPlayer(city);
         player.getEyePosition(camera.position);
         camera.lookAt(city.targets.firstCenter);
+        lookYaw = camera.rotation.y;
+        lookPitch = camera.rotation.x;
       }),
       weapons ?? loadWeapons().then(loaded => {
         weapons = loaded;
@@ -438,17 +488,27 @@ function startRange(renderer) {
     shadowCamera.projectionMatrix.copy(camera.projectionMatrix);
     shadowCamera.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
     if (active) renderer.shadowMap.needsUpdate = true;
+    frameEffects?.begin();
     renderer.clear();
     // Skip environment sampling on the city materials. The weapon pass uses the sky probe.
     const environment = scene.environment;
     scene.environment = null;
     try {
+      muzzleFlash.setViewPass(false);
       renderer.render(scene, shadowCamera);
     } finally {
       scene.environment = environment;
     }
+    frameEffects?.focusWorld(aimAmount);
     renderer.clearDepth();
-    renderer.render(scene, viewCamera);
+    weaponLights.visible = true;
+    try {
+      muzzleFlash.setViewPass(true);
+      renderer.render(scene, viewCamera);
+    } finally {
+      weaponLights.visible = false;
+    }
+    frameEffects?.end();
   });
 
   void load();

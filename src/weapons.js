@@ -7,23 +7,27 @@ const configs = [
   {
     name: 'Rifle', file: 'animated_fps_m4a4.glb', url: rifleUrl, capacity: 30, reserve: 120,
     automatic: true, interval: 0.12, reloadDuration: 2.6, eyeHeight: 1.58,
+    recoil: { pitch: 126, yaw: 25, kick: 2.25 },
     hip: { position: [0.036, -0.022, 0.0107], pitch: -0.0321, yaw: -0.040 },
     aim: { position: [-0.0465, 0.00308, 0.012], pitch: -0.00047, yaw: 0 },
     sprint: { position: [0.12, -0.16, -0.195], pitch: -0.17, yaw: 0.22, roll: 0.11 },
     rifleMeshes: ['Object_130', 'Object_132'],
+    finish: { name: 'weapon_rif_m4a4', roughness: [0.42, 0.83], metalness: 0.23 },
     muzzle: { bone: 'Base_078', position: [-0.0661, 0.2716, -0.4863], forward: [-0.131, 0.421, -0.898], flashScale: 0.095 },
   },
   {
     name: 'Pistol', file: 'animatedpistol.glb', url: pistolUrl, capacity: 12, reserve: 48,
     automatic: false, interval: 0.24, eyeHeight: 1.56,
+    recoil: { pitch: 156, yaw: 15, kick: 2.8 },
     hip: { position: [0.098, -0.038, 0.045], pitch: 0.0349, yaw: 0.0662 },
     aim: { position: [-0.00038, 0.00045, 0.115], pitch: -0.00352, yaw: 0.00563, roll: -0.34 },
     helper: 'Shapes_101',
+    finish: { name: 'None.001', roughness: [0.36, 0.83], metalness: 0.25 },
     muzzle: { bone: 'Base_77', position: [-0.0066, 0.1031, -0.1233], forward: [-0.136, 0.418, -0.898], flashScale: 0.062 },
   },
 ];
 
-function prepareModel(scene, config) {
+function prepareModel(scene, config, anisotropy) {
   if (config.rifleMeshes) {
     // The rifle body and magazine vertices were exported in a different
     // coordinate space from the skin bind pose. Correct them before skinning.
@@ -50,17 +54,29 @@ function prepareModel(scene, config) {
     scene.getObjectByName(config.helper).visible = false;
   }
   const reflectiveMaterials = new Set();
+  const prepared = new Set();
   scene.traverse(node => {
     if (!node.isMesh) return;
     if (node.isSkinnedMesh) node.frustumCulled = false;
     node.castShadow = node.receiveShadow = true;
     const { material } = node;
-    if (material.name === 'weapon_rif_m4a4' || material.name === 'None.001') {
-      material.metalness = 0.2;
-      // The authored roughness map is very glossy. Use a matte finish over the original albedo and normals.
-      material.roughnessMap = null;
-      material.roughness = 0.76;
-      material.envMapIntensity = 0.2;
+    if (prepared.has(material)) return;
+    prepared.add(material);
+    for (const texture of [material.map, material.normalMap, material.roughnessMap]) {
+      if (texture) texture.anisotropy = anisotropy;
+    }
+    if (material.name === config.finish.name) {
+      material.metalness = config.finish.metalness;
+      material.roughness = 1;
+      material.envMapIntensity = 0.85;
+      const [min, max] = config.finish.roughness;
+      material.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
+          #include <roughnessmap_fragment>
+          roughnessFactor = mix(${min}, ${max}, roughnessFactor);
+        `);
+      };
+      material.customProgramCacheKey = () => `weapon-roughness-${min}-${max}`;
       reflectiveMaterials.add(material);
     }
   });
@@ -75,11 +91,11 @@ function viewPose({ position, pitch, yaw, roll = 0 }) {
 }
 
 class Weapon {
-  constructor(config, { scene, animations }) {
+  constructor(config, { scene, animations }, anisotropy) {
     this.config = config;
     this.resetAmmo();
     this.mount = new THREE.Group();
-    this.reflectiveMaterials = prepareModel(scene, config);
+    this.reflectiveMaterials = prepareModel(scene, config, anisotropy);
     const facing = new THREE.Group();
     // Pivot around the authored eye height so camera offsets never move the rig
     // relative to the weapon or change how its animations are applied.
@@ -119,9 +135,11 @@ class Weapon {
     this.reserve = this.config.reserve;
   }
 
-  place(aimAmount) {
+  place(aimAmount, kick = 0) {
     this.mount.position.lerpVectors(this.readyPosition, this.aim.position, aimAmount);
     this.mount.quaternion.slerpQuaternions(this.readyOrientation, this.aim.orientation, aimAmount);
+    this.mount.position.z += kick;
+    this.mount.rotateX(kick * 0.65);
   }
 
   play(name, { loop = false, duration, pose, done = null, blend = 0 } = {}) {
@@ -188,14 +206,14 @@ class Weapon {
   }
 }
 
-export function createWeaponLoader(camera) {
+export function createWeaponLoader(camera, anisotropy) {
   const loader = new GLTFLoader();
   const weapons = [];
   return async function loadWeapons() {
     const results = await Promise.allSettled(configs.map(async (config, index) => {
       if (weapons[index]) return;
       try {
-        const weapon = new Weapon(config, await loader.loadAsync(config.url));
+        const weapon = new Weapon(config, await loader.loadAsync(config.url), anisotropy);
         weapon.mount.traverse(node => { node.layers.mask = camera.layers.mask; });
         camera.add(weapon.mount);
         weapons[index] = weapon;

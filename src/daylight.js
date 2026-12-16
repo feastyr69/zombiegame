@@ -126,6 +126,18 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
   const sky = makeSky(sunDirection, horizon);
   const skyScene = new THREE.Scene();
   skyScene.add(sky.clone());
+  // Broad sources give the satin metal a soft highlight with shape at close range.
+  for (const [position, size, color, intensity] of [
+    [[-2, 3, -3], [3, 1.4], 0xffebd6, 1.8],
+    [[3, 1, 2], [1.5, 3], 0xb6cee7, 1.25],
+  ]) {
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(...size), new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(intensity),
+    }));
+    card.position.fromArray(position);
+    card.lookAt(0, 0, 0);
+    skyScene.add(card);
+  }
   scene.add(sky, sun, sun.target, hemisphere);
 
   const pmrem = renderer.extensions.has('EXT_color_buffer_float') ? new THREE.PMREMGenerator(renderer) : null;
