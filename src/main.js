@@ -45,7 +45,7 @@ function startRange(renderer) {
   const loadWeapons = createWeaponLoader(viewCamera);
   const muzzleFlash = createMuzzleFlash(scene, viewLayer);
   let editingLighting = false;
-  const daylight = createDaylight(renderer, scene, viewLayer, closeLighting);
+  const daylight = createDaylight(renderer, scene, camera, viewLayer, closeLighting);
 
   function closeLighting() {
     editingLighting = false;
@@ -432,6 +432,7 @@ function startRange(renderer) {
     viewCamera.quaternion.copy(camera.quaternion);
     muzzleFlash.update(now, viewCamera, active);
     daylight.updateEnvironment();
+    daylight.renderAtmosphere();
     shadowCamera.position.copy(camera.position);
     shadowCamera.quaternion.copy(camera.quaternion);
     shadowCamera.projectionMatrix.copy(camera.projectionMatrix);

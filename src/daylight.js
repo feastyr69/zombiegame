@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
+import { createCityAtmosphere } from './city-atmosphere.js';
 
-function makeSky(sunDirection) {
+function makeSky(sunDirection, horizon) {
   const geometry = new THREE.SphereGeometry(1, 32, 16);
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
       sunDirection: { value: sunDirection },
-      zenith: { value: new THREE.Color(0x508bd0) },
-      midSky: { value: new THREE.Color(0x81bce8) },
-      horizon: { value: new THREE.Color(0xcbd9de) },
+      zenith: { value: new THREE.Color(0x343e55) },
+      overcast: { value: new THREE.Color(0x65717d) },
+      sunGlow: { value: new THREE.Color(0xa99485) },
+      horizon: { value: horizon },
     },
     vertexShader: `
       varying vec3 skyDirection;
@@ -24,22 +26,35 @@ function makeSky(sunDirection) {
       varying vec3 skyDirection;
       uniform vec3 sunDirection;
       uniform vec3 zenith;
-      uniform vec3 midSky;
+      uniform vec3 overcast;
+      uniform vec3 sunGlow;
       uniform vec3 horizon;
+
+      float cloudHash(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float cloudNoise(vec2 p) {
+        vec2 cell = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(cloudHash(cell), cloudHash(cell + vec2(1, 0)), f.x),
+          mix(cloudHash(cell + vec2(0, 1)), cloudHash(cell + vec2(1, 1)), f.x), f.y);
+      }
 
       void main() {
         vec3 direction = normalize(skyDirection);
+        float altitude = max(direction.y, 0.0);
         float facingSun = max(dot(direction, sunDirection), 0.0);
-        float horizonBand = 1.0 - smoothstep(0.0, 0.42, abs(direction.y));
-        vec3 color = mix(midSky, zenith, smoothstep(0.0, 0.85, direction.y));
-        color = mix(color, horizon, horizonBand * (0.65 + 0.25 * pow(facingSun, 5.0)));
-        float clouds = sin(direction.x * 22.0 + direction.z * 15.0 + sin(direction.z * 17.0))
-          * sin(direction.z * 19.0 - direction.x * 11.0);
-        color = mix(color, vec3(0.78, 0.84, 0.88), 0.19 * smoothstep(0.35, 0.93, clouds)
-          * smoothstep(0.02, 0.28, direction.y) * (1.0 - smoothstep(0.42, 0.92, direction.y)));
-        float halo = pow(facingSun, 130.0);
-        float disc = smoothstep(0.99982, 0.99994, facingSun);
-        color += horizon * (0.32 * halo + 3.5 * disc);
+        vec2 cloudUV = direction.xz * vec2(2.2, 3.6) / (altitude + 0.28);
+        float clouds = 0.57 * cloudNoise(cloudUV) + 0.28 * cloudNoise(cloudUV * 2.03 + 13.0)
+          + 0.15 * cloudNoise(cloudUV * 4.11 - 7.0);
+        float cover = smoothstep(0.24, 0.78, clouds);
+        vec3 color = mix(zenith, overcast, 0.22 + 0.7 * cover);
+        color += sunGlow * pow(facingSun, 12.0) * (0.19 - 0.12 * cover);
+        color = mix(horizon, color, smoothstep(0.015, 0.36, altitude));
         gl_FragColor = vec4(color, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -75,7 +90,9 @@ function fitShadow(sun, receivers, casters) {
   camera.updateProjectionMatrix();
 }
 
-export function createDaylight(renderer, scene, viewLayer, closeControls) {
+export function createDaylight(renderer, scene, camera, viewLayer, closeControls) {
+  const horizon = new THREE.Color(0x70828c);
+  const atmosphere = createCityAtmosphere(renderer, scene, camera, horizon);
   const settings = {
     sunElevation: 45,
     sunAzimuth: 315,
@@ -83,8 +100,9 @@ export function createDaylight(renderer, scene, viewLayer, closeControls) {
     hemisphereIntensity: 1.25,
     shadowBias: -0.0004,
     shadowNormalBias: 0.025,
-    fogDensity: 0.005,
-    exposure: 1,
+    fogDensity: atmosphere.fogDensity.value,
+    ambientOcclusion: atmosphere.occlusionStrength.value,
+    exposure: 0.5,
     lightMapIntensity: 0,
   };
 
@@ -97,7 +115,6 @@ export function createDaylight(renderer, scene, viewLayer, closeControls) {
   sun.shadow.normalBias = settings.shadowNormalBias;
   const hemisphere = new THREE.HemisphereLight(0xb6cee7, 0xa89c86, settings.hemisphereIntensity);
   hemisphere.layers.enable(viewLayer);
-  scene.fog = new THREE.FogExp2(0xb8c6cc, settings.fogDensity);
   scene.environmentIntensity = 0;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = settings.exposure;
@@ -106,7 +123,7 @@ export function createDaylight(renderer, scene, viewLayer, closeControls) {
   renderer.shadowMap.autoUpdate = false;
 
   const sunDirection = new THREE.Vector3();
-  const sky = makeSky(sunDirection);
+  const sky = makeSky(sunDirection, horizon);
   const skyScene = new THREE.Scene();
   skyScene.add(sky.clone());
   scene.add(sky, sun, sun.target, hemisphere);
@@ -149,7 +166,10 @@ export function createDaylight(renderer, scene, viewLayer, closeControls) {
     sun.shadow.normalBias = value;
     refreshShadow();
   });
-  gui.add(settings, 'fogDensity', 0, 0.06, 0.001).name('Fog density').onChange(value => { scene.fog.density = value; });
+  gui.add(settings, 'fogDensity', 0, 0.08, 0.001).name('Fog density')
+    .onChange(value => { atmosphere.fogDensity.value = value; });
+  gui.add(settings, 'ambientOcclusion', 0, 1, 0.01).name('Ambient occlusion')
+    .onChange(value => { atmosphere.occlusionStrength.value = value; });
   gui.add(settings, 'exposure', 0.1, 2.5, 0.01).name('Exposure').onChange(value => { renderer.toneMappingExposure = value; });
   gui.add(settings, 'lightMapIntensity', 0, 1.5, 0.01).name('Lightmap intensity').onChange(value => {
     for (const material of cityMaterials) material.lightMapIntensity = value;
@@ -158,8 +178,9 @@ export function createDaylight(renderer, scene, viewLayer, closeControls) {
 
   return {
     gui,
-    setCity({ model, bounds, materials }) {
+    setCity({ model, bounds, materials, spawn }) {
       cityMaterials = materials;
+      atmosphere.setCity(spawn.y);
       const modelBounds = new THREE.Box3().setFromObject(model);
       receivers = new THREE.Box3(
         new THREE.Vector3(bounds.left, modelBounds.min.y, bounds.back),
@@ -174,6 +195,7 @@ export function createDaylight(renderer, scene, viewLayer, closeControls) {
       lightDistance = modelBounds.getSize(new THREE.Vector3()).length() + 10;
       updateSun();
     },
+    renderAtmosphere: atmosphere.render,
     setWeapons(weapons) {
       for (const weapon of weapons) {
         for (const material of weapon.reflectiveMaterials) {
