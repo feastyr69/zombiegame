@@ -49,24 +49,22 @@ function prepareModel(scene, config) {
     // The authoring camera proxies are meshes and should not render.
     scene.getObjectByName(config.helper).visible = false;
   }
-  const finishes = new Set();
+  const reflectiveMaterials = new Set();
   scene.traverse(node => {
-    if (!node.isSkinnedMesh) return;
-    node.frustumCulled = false;
-    const material = node.material;
-    if (material.name === 'weapon_rif_m4a4' || material.name === 'None.001') finishes.add(material);
+    if (!node.isMesh) return;
+    if (node.isSkinnedMesh) node.frustumCulled = false;
+    node.castShadow = node.receiveShadow = true;
+    const { material } = node;
+    if (material.name === 'weapon_rif_m4a4' || material.name === 'None.001') {
+      material.metalness = 0.2;
+      // The authored roughness map is very glossy. Use a matte finish over the original albedo and normals.
+      material.roughnessMap = null;
+      material.roughness = 0.76;
+      material.envMapIntensity = 0.2;
+      reflectiveMaterials.add(material);
+    }
   });
-  for (const material of finishes) {
-    material.metalness = material.metalnessMap ? 0.42 : 0.25;
-    material.roughness = material.roughnessMap ? 0.78 : 0.48;
-    material.onBeforeCompile = shader => {
-      // Preserve texture detail while giving the darkest parts a little diffuse reflectance.
-      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
-        #include <map_fragment>
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), 0.024);
-      `);
-    };
-  }
+  return reflectiveMaterials;
 }
 
 function viewPose({ position, pitch, yaw, roll = 0 }) {
@@ -81,7 +79,7 @@ class Weapon {
     this.config = config;
     this.resetAmmo();
     this.mount = new THREE.Group();
-    prepareModel(scene, config);
+    this.reflectiveMaterials = prepareModel(scene, config);
     const facing = new THREE.Group();
     // Pivot around the authored eye height so camera offsets never move the rig
     // relative to the weapon or change how its animations are applied.
@@ -198,6 +196,7 @@ export function createWeaponLoader(camera) {
       if (weapons[index]) return;
       try {
         const weapon = new Weapon(config, await loader.loadAsync(config.url));
+        weapon.mount.traverse(node => { node.layers.mask = camera.layers.mask; });
         camera.add(weapon.mount);
         weapons[index] = weapon;
       } catch (error) {

@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { cityViewDistance, loadCity } from './city.js';
+import { createDaylight } from './daylight.js';
 import { createMuzzleFlash } from './muzzle-flash.js';
-import { lightWeaponScene } from './evening-lighting.js';
 import { createPlayer } from './player.js';
-import { createRenderPipeline } from './render-pipeline.js';
 import { createWeaponAudio } from './weapon-audio.js';
 import { createWeaponLoader } from './weapons.js';
 import './style.css';
@@ -11,9 +10,11 @@ import './style.css';
 const worldFov = { ready: 62, sprint: 64, aim: 38 };
 const weaponFov = { ready: 57, aim: 50 };
 const sprintBlend = 0.12;
+const renderScales = [1, 0.85, 0.7];
+const viewLayer = 1;
 
 const elements = Object.fromEntries(
-  ['viewport', 'menu', 'title', 'message', 'start', 'hud', 'weapon', 'magazine', 'reserve',
+  ['viewport', 'menu', 'title', 'message', 'start', 'lighting', 'hud', 'weapon', 'magazine', 'reserve',
     'action', 'hits', 'reticle'].map(id => [id, document.getElementById(id)]),
 );
 
@@ -35,29 +36,52 @@ function startRange(renderer) {
   const camera = new THREE.PerspectiveCamera(worldFov.ready, 1, 0.04, cityViewDistance);
   camera.rotation.order = 'YXZ';
 
-  const view = new THREE.Scene();
   const viewCamera = new THREE.PerspectiveCamera(weaponFov.ready, 1, 0.01, 12);
+  viewCamera.layers.set(viewLayer);
+  // The parent camera includes both caster layers, while the world camera only draws the city.
+  const shadowCamera = new THREE.ArrayCamera([camera]);
+  shadowCamera.layers.enable(viewLayer);
+  scene.add(viewCamera);
   const loadWeapons = createWeaponLoader(viewCamera);
-  view.add(viewCamera);
-  const muzzleFlash = createMuzzleFlash(scene, view);
+  const muzzleFlash = createMuzzleFlash(scene, viewLayer);
+  let editingLighting = false;
+  const daylight = createDaylight(renderer, scene, viewLayer, closeLighting);
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.shadowMap.enabled = true;
-  // Three r185 uses radius-controlled PCF for soft shadows.
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  function closeLighting() {
+    editingLighting = false;
+    daylight.gui.hide();
+    elements.menu.hidden = false;
+    elements.lighting.focus();
+  }
+
+  elements.lighting.addEventListener('click', () => {
+    editingLighting = true;
+    elements.menu.hidden = true;
+    daylight.gui.show();
+    daylight.gui.domElement.querySelector('.title').focus();
+  });
+  window.addEventListener('keydown', event => {
+    if (editingLighting && event.code === 'Escape') closeLighting();
+  }, true);
+
+  renderer.setClearColor(0x151515);
   renderer.autoClear = false;
   const cityAnisotropy = THREE.MathUtils.clamp(renderer.capabilities.getMaxAnisotropy(), 1, 8);
-  const renderPipeline = createRenderPipeline(renderer, scene, camera);
   const canvas = renderer.domElement;
   elements.viewport.append(canvas);
+  let scaleIndex = 0;
+  let sampleTime = 0;
+  let sampleFrames = 0;
+  let slowWindows = 0;
   const resize = () => {
+    scaleIndex = 0;
+    sampleTime = sampleFrames = slowWindows = 0;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1));
     renderer.setSize(window.innerWidth, window.innerHeight);
     for (const lens of [camera, viewCamera]) {
       lens.aspect = window.innerWidth / window.innerHeight;
       lens.updateProjectionMatrix();
     }
-    renderPipeline?.resize(window.innerWidth, window.innerHeight);
   };
   window.addEventListener('resize', resize);
   resize();
@@ -71,7 +95,6 @@ function startRange(renderer) {
   const direction = new THREE.Vector3();
   const sway = new THREE.Quaternion();
   let city;
-  let updateWeaponLighting;
   let player;
   let weapons;
   let activeIndex = 0;
@@ -242,6 +265,7 @@ function startRange(renderer) {
   }
 
   function clearInput() {
+    sampleTime = sampleFrames = slowWindows = 0;
     keys.clear();
     firing = false;
     aiming = false;
@@ -255,9 +279,12 @@ function startRange(renderer) {
     audio.setPlaying(false);
     baseFov = worldFov.ready;
     applyAim(0);
-    if (started) current().place(0);
+    if (started) {
+      current().place(0);
+      renderer.shadowMap.needsUpdate = true;
+    }
     elements.hud.hidden = true;
-    elements.menu.hidden = false;
+    elements.menu.hidden = editingLighting;
     if (started) {
       elements.title.textContent = 'Paused';
       elements.message.textContent = 'Resume to return to the city.';
@@ -338,12 +365,16 @@ function startRange(renderer) {
     const results = await Promise.allSettled([
       city ?? loadCity(scene, cityAnisotropy).then(loaded => {
         city = loaded;
-        updateWeaponLighting = lightWeaponScene(renderer, scene, view, viewCamera, city.lighting, cityViewDistance);
+        daylight.setCity(city);
+        elements.lighting.disabled = false;
         player = createPlayer(city);
         player.getEyePosition(camera.position);
         camera.lookAt(city.targets.firstCenter);
       }),
-      weapons ?? loadWeapons().then(loaded => { weapons = loaded; }),
+      weapons ?? loadWeapons().then(loaded => {
+        weapons = loaded;
+        daylight.setWeapons(weapons);
+      }),
       muzzleFlash.load,
     ]);
     const errors = results.filter(result => result.status === 'rejected');
@@ -373,20 +404,50 @@ function startRange(renderer) {
     }
   });
 
+  function trackFrameTime(elapsed) {
+    if (elapsed <= 0 || scaleIndex === renderScales.length - 1) return;
+    sampleTime += elapsed;
+    sampleFrames++;
+    if (sampleTime < 1000) return;
+    const fps = sampleFrames * 1000 / sampleTime;
+    sampleTime = sampleFrames = 0;
+    slowWindows = fps < 59 ? slowWindows + 1 : 0;
+    if (slowWindows < 2) return;
+    slowWindows = 0;
+    scaleIndex++;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1) * renderScales[scaleIndex]);
+  }
+
   renderer.setAnimationLoop(now => {
-    const dt = lastTime === undefined ? 0 : Math.min((now - lastTime) / 1000, 0.05);
+    const elapsed = lastTime === undefined ? 0 : now - lastTime;
     lastTime = now;
-    if (playing() && started) update(dt);
+    const active = playing() && started;
+    if (active) {
+      trackFrameTime(elapsed);
+      update(Math.min(elapsed / 1000, 0.05));
+    }
+    // The ArrayCamera updates its own matrices, not those of its world subcamera.
+    camera.updateMatrixWorld();
     viewCamera.position.copy(camera.position);
     viewCamera.quaternion.copy(camera.quaternion);
-    updateWeaponLighting?.(camera.position, dt);
-    muzzleFlash.update(now, viewCamera, playing() && started);
-    if (!city || !renderPipeline?.render(aimAmount, city.occlusionExclusions)) {
-      renderer.clear();
-      renderer.render(scene, camera);
+    muzzleFlash.update(now, viewCamera, active);
+    daylight.updateEnvironment();
+    shadowCamera.position.copy(camera.position);
+    shadowCamera.quaternion.copy(camera.quaternion);
+    shadowCamera.projectionMatrix.copy(camera.projectionMatrix);
+    shadowCamera.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    if (active) renderer.shadowMap.needsUpdate = true;
+    renderer.clear();
+    // Skip environment sampling on the city materials. The weapon pass uses the sky probe.
+    const environment = scene.environment;
+    scene.environment = null;
+    try {
+      renderer.render(scene, shadowCamera);
+    } finally {
+      scene.environment = environment;
     }
     renderer.clearDepth();
-    renderer.render(view, viewCamera);
+    renderer.render(scene, viewCamera);
   });
 
   void load();

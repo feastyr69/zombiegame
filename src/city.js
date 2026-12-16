@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { addEveningLighting } from './evening-lighting.js';
 import { Octree } from 'three/addons/math/Octree.js';
-import cityUrl from '../models/abandoned_city_street_for_games.glb?url';
-import streetlightUrl from '../models/rusty_streetlight.glb?url';
+import { addStreetDetail } from './street-detail.js';
+import cityUrl from '../models/map.glb?url';
+import lightmapUrl from '../models/lightmap.png?url';
 
 export const cityViewDistance = 160;
 
@@ -13,22 +13,6 @@ const bounds = {
   left: -7 * cityScale, right: 7.7 * cityScale,
   back: -7 * cityScale, front: 7.5 * cityScale,
 };
-const stretchedFenceRails = /^Plane(?:00[15678])?_Material003_0$/;
-
-function tuneCityTextures(material, isGround, anisotropy, textures) {
-  for (const map of [material.map, material.normalMap, material.roughnessMap, material.metalnessMap]) {
-    if (!map || textures.has(map)) continue;
-    textures.add(map);
-    map.anisotropy = anisotropy;
-    if (isGround) {
-      map.repeat.multiplyScalar(cityScale);
-    } else {
-      map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
-    }
-    map.needsUpdate = true;
-  }
-  if (material.normalMap) material.normalScale.multiplyScalar(0.65);
-}
 
 function buildCollision(model, fencePanels) {
   // The chain-link panels are single sheets. Give the capsule a face to
@@ -55,12 +39,10 @@ function buildCollision(model, fencePanels) {
 
 function createTargets(scene, surfaces, groundAt) {
   const targets = [];
-  const steel = new THREE.MeshStandardMaterial({ color: 0x353838, metalness: 0.35, roughness: 0.8 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x353838, roughness: 0.8 });
   const active = new THREE.MeshStandardMaterial({ color: 0xbb6230, roughness: 0.8 });
   const inactiveColor = new THREE.Color(0x53605c);
-  const center = new THREE.MeshStandardMaterial({
-    color: 0xe1d3b5, roughness: 0.85, emissive: 0xb88755, emissiveIntensity: 0.18,
-  });
+  const center = new THREE.MeshStandardMaterial({ color: 0xe1d3b5, emissive: 0xe1d3b5, emissiveIntensity: 0.15 });
   const ray = new THREE.Raycaster();
   const crosshair = new THREE.Vector2();
 
@@ -71,8 +53,7 @@ function createTargets(scene, surfaces, groundAt) {
     const add = (geometry, material, y, depth = 0, isTarget = false) => {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(0, y, depth);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = mesh.receiveShadow = true;
       if (isTarget) mesh.userData.target = target;
       stand.add(mesh);
       surfaces.push(mesh);
@@ -113,74 +94,76 @@ function createTargets(scene, surfaces, groundAt) {
   };
 }
 
-export async function loadCity(scene, anisotropy = 1) {
-  const city = new THREE.Group();
+async function loadAsset(loader, url, filename) {
   try {
-    const loader = new GLTFLoader();
-    const [{ scene: model }, { scene: streetlight }] = await Promise.all([
-      loader.loadAsync(cityUrl),
-      loader.loadAsync(streetlightUrl).catch(cause => {
-        throw new Error('Could not load rusty_streetlight.glb.', { cause });
-      }),
-    ]);
-    model.scale.multiplyScalar(cityScale);
-    model.updateMatrixWorld(true);
-    const surfaces = [];
-    const fencePanels = [];
-    const materials = new Set();
-    const textures = new Set();
-    const railMaterial = new THREE.MeshStandardMaterial({
-      color: 0x68645b, metalness: 0.22, roughness: 0.84, side: THREE.DoubleSide,
-    });
-    let ground;
-    model.traverse(object => {
-      if (!object.isMesh) return;
-      const isGround = object.material.name === 'Material.007';
-      if (isGround) ground = object;
-      // The fence rails use a thin, visibly stretched strip of the wall atlas.
-      if (stretchedFenceRails.test(object.name)) object.material = railMaterial;
-      if (!materials.has(object.material)) {
-        materials.add(object.material);
-        tuneCityTextures(object.material, isGround, anisotropy, textures);
-      }
-      object.receiveShadow = true;
-      // The fence's transparent sheet should not cast an opaque rectangle.
-      if (object.material.transparent) {
-        fencePanels.push(object);
-      } else {
-        object.castShadow = true;
-        surfaces.push(object);
-      }
-    });
-    if (!ground) throw new Error('Missing city ground mesh');
-
-    const ray = new THREE.Raycaster();
-    ray.ray.direction.set(0, -1, 0);
-    const modelTop = new THREE.Box3().setFromObject(model).max.y;
-    function groundAt(x, z) {
-      ray.ray.origin.set(x, modelTop + 1, z);
-      const hit = ray.intersectObject(ground, false)[0];
-      if (!hit) throw new Error(`City terrain is missing at ${x}, ${z}`);
-      return hit.point;
-    }
-
-    const spawn = groundAt(-3 * cityScale, 5.5 * cityScale);
-    city.add(model);
-    const targets = createTargets(city, surfaces, groundAt);
-    const collision = buildCollision(city, fencePanels);
-    const outskirts = new THREE.Mesh(new THREE.PlaneGeometry(cityViewDistance * 2, cityViewDistance * 2),
-      new THREE.MeshStandardMaterial({ color: 0x555553, roughness: 1 }));
-    outskirts.rotation.x = -Math.PI / 2;
-    outskirts.position.y = -0.52 * cityScale;
-    outskirts.receiveShadow = true;
-    city.add(outskirts);
-    city.updateMatrixWorld(true);
-    scene.add(city);
-    const groundBounds = new THREE.Box3().setFromObject(ground);
-    const lighting = addEveningLighting(scene, groundAt, spawn, cityViewDistance, streetlight, bounds, groundBounds);
-    return { targets, spawn, bounds, collision, lighting, occlusionExclusions: [lighting.sky, ...fencePanels] };
-  } catch (error) {
-    if (error.message === 'Could not load rusty_streetlight.glb.') throw error;
-    throw new Error('Could not load abandoned_city_street_for_games.glb.', { cause: error });
+    return await loader.loadAsync(url);
+  } catch (cause) {
+    throw new Error(`Could not load ${filename}.`, { cause });
   }
+}
+
+export async function loadCity(scene, anisotropy = 1) {
+  const loader = new GLTFLoader();
+  const [{ scene: model }, lightmap] = await Promise.all([
+    loadAsset(loader, cityUrl, 'map.glb'),
+    loadAsset(new THREE.TextureLoader(), lightmapUrl, 'lightmap.png'),
+  ]);
+  lightmap.channel = 2;
+  lightmap.flipY = false;
+  lightmap.colorSpace = THREE.SRGBColorSpace;
+  lightmap.anisotropy = anisotropy;
+  lightmap.needsUpdate = true;
+
+  const city = new THREE.Group();
+  model.scale.multiplyScalar(cityScale);
+  model.updateMatrixWorld(true);
+  const surfaces = [];
+  const fencePanels = [];
+  const materials = new Set();
+  let ground;
+  model.traverse(object => {
+    if (!object.isMesh) return;
+    const { material } = object;
+    if (material.name === 'Material.007') ground = object;
+    const isFence = material.name === 'Material.006';
+    if (!materials.has(material)) {
+      material.lightMap = lightmap;
+      material.lightMapIntensity = 0;
+      if (material.map) material.map.anisotropy = anisotropy;
+      if (material.name === 'Material.007') material.roughness = 0.93;
+      if (material.normalMap) material.normalScale.multiplyScalar(0.55);
+      if (isFence) {
+        material.transparent = false;
+        material.depthWrite = true;
+        material.alphaTest = 0.5;
+      }
+      materials.add(material);
+    }
+    object.castShadow = object.receiveShadow = true;
+    if (isFence) {
+      fencePanels.push(object);
+    } else {
+      surfaces.push(object);
+    }
+  });
+  if (!ground) throw new Error('Missing city ground mesh in map.glb.');
+
+  const ray = new THREE.Raycaster();
+  ray.ray.direction.set(0, -1, 0);
+  const modelTop = new THREE.Box3().setFromObject(model).max.y;
+  function groundAt(x, z) {
+    ray.ray.origin.set(x, modelTop + 1, z);
+    const hit = ray.intersectObject(ground, false)[0];
+    if (!hit) throw new Error(`City terrain is missing at ${x}, ${z}`);
+    return hit.point;
+  }
+
+  const spawn = groundAt(-3 * cityScale, 5.5 * cityScale);
+  city.add(model);
+  const targets = createTargets(city, surfaces, groundAt);
+  const collision = buildCollision(city, fencePanels);
+  const walls = surfaces.filter(mesh => /^Material\.00[123]$/.test(mesh.material.name));
+  addStreetDetail(city, ground, walls, groundAt);
+  scene.add(city);
+  return { targets, spawn, bounds, collision, model, materials };
 }
