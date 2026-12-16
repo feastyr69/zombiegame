@@ -16,16 +16,20 @@ kbd { font: 12px ui-monospace, monospace; padding: 1px 4px; border: 1px solid #6
 button { width: 100%; padding: 12px 16px; border: 0; background: #ffb658; color: #172021; font: 700 15px system-ui, sans-serif; cursor: pointer; }
 button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
 button:disabled { opacity: .5; cursor: wait; }
-#lighting { margin-top: 8px; border: 1px solid #547071; background: transparent; color: #edf3ef; }
+.secondary { margin-top: 8px; border: 1px solid #547071; background: transparent; color: #edf3ef; }
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 5px #000; }
 .status, .score, .hint, .ammo { position: absolute; margin: 22px; padding: 10px 14px; background: #0a141bdc; border-top: 1px solid #6c8b8d; }
 .status strong, .score strong { display: block; }
 .score, .ammo { right: 0; text-align: right; }
 .hint, .ammo { bottom: 0; }
-.hint kbd + kbd { margin-left: 8px; }
+#reset-hint { margin-left: 8px; }
 .stamina-label { display: flex; justify-content: space-between; gap: 12px; }
 #hud #stamina-status { color: #ffb658; }
-#stamina { display: block; width: 100%; height: 7px; margin: 5px 0 9px; accent-color: #ffb658; }
+#stamina, #health { display: block; width: 100%; height: 7px; margin: 5px 0 9px; accent-color: #ffb658; }
+#health { accent-color: #d56555; }
+#health-value { color: #f4d0c8; font: 650 11px ui-monospace, monospace; }
+#wave-status { margin-top: 4px; color: #ffb658; font: 600 12px ui-monospace, monospace; }
+#damage { position: absolute; inset: 0; opacity: var(--damage, 0); background: radial-gradient(ellipse, transparent 42%, #8b231bad 100%); }
 #magazine { font: 650 34px ui-monospace, monospace; }
 #action { color: #ffb658; }
 #reticle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }

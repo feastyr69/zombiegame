@@ -29,16 +29,28 @@ export function createWeaponAudio() {
   const ready = new Map();
   const downloads = new Map();
   const previousShotPitch = new Map();
-  for (const weapon of Object.values(recordings)) {
-    for (const cue of Object.values(weapon)) {
-      downloads.set(cue, fetch(cue.url).then(response => response.ok ? response.arrayBuffer() : null)
-        .catch(() => null));
-    }
-  }
-
+  const spatialSources = new Set();
   let context;
   let mix;
   let playing = false;
+
+  for (const weapon of Object.values(recordings)) {
+    for (const cue of Object.values(weapon)) queue(cue);
+  }
+
+  function decode(cue, download) {
+    return download.then(async bytes => {
+      if (bytes) ready.set(cue, await context.decodeAudioData(bytes));
+    }).catch(() => {});
+  }
+
+  function queue(cue) {
+    const download = fetch(cue.url).then(response => response.ok ? response.arrayBuffer() : null)
+      .catch(() => null);
+    if (context) void decode(cue, download);
+    else downloads.set(cue, download);
+    return download;
+  }
 
   function unlock() {
     if (context || !window.AudioContext) return;
@@ -58,11 +70,7 @@ export function createWeaponAudio() {
 
     // The first resume must come from the user's Start click.
     void context.resume().catch(() => {});
-    for (const [cue, download] of downloads) {
-      void download.then(async bytes => {
-        if (bytes) ready.set(cue, await context.decodeAudioData(bytes));
-      }).catch(() => {});
-    }
+    for (const [cue, download] of downloads) void decode(cue, download);
     downloads.clear();
   }
 
@@ -124,5 +132,50 @@ export function createWeaponAudio() {
     source.start(when, offset, length);
   }
 
-  return { unlock, setPlaying, play };
+  function listen(position, forward, up) {
+    if (!context) return;
+    const listener = context.listener;
+    for (const [prefix, vector] of [['position', position], ['forward', forward], ['up', up]]) {
+      listener[prefix + 'X'].value = vector.x;
+      listener[prefix + 'Y'].value = vector.y;
+      listener[prefix + 'Z'].value = vector.z;
+    }
+  }
+
+  function playAt(cue, position, { muffled = false, rate = 1, volume = 1 } = {}) {
+    const buffer = ready.get(cue);
+    if (!buffer || !playing || context?.state !== 'running' || spatialSources.size >= 18) return;
+    const source = context.createBufferSource();
+    const filter = context.createBiquadFilter();
+    const gain = context.createGain();
+    const panner = context.createPanner();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    filter.frequency.value = muffled ? 1050 : 17000;
+    gain.gain.value = volume;
+    panner.panningModel = 'HRTF';
+    panner.distanceModel = 'inverse';
+    panner.refDistance = 3.5;
+    panner.rolloffFactor = 0.85;
+    panner.positionX.value = position.x;
+    panner.positionY.value = position.y;
+    panner.positionZ.value = position.z;
+    source.connect(filter).connect(gain).connect(panner).connect(mix);
+    spatialSources.add(source);
+    source.onended = () => {
+      spatialSources.delete(source);
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+      panner.disconnect();
+    };
+    source.start();
+  }
+
+  function clearSpatial() {
+    for (const source of spatialSources) source.stop();
+    spatialSources.clear();
+  }
+
+  return { unlock, setPlaying, play, queue, listen, playAt, clearSpatial };
 }

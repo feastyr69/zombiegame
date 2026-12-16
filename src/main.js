@@ -17,7 +17,9 @@ const viewLayer = 1;
 
 const elements = Object.fromEntries(
   ['viewport', 'menu', 'title', 'message', 'start', 'lighting', 'hud', 'weapon', 'magazine', 'reserve',
-    'action', 'hits', 'reticle', 'stamina', 'stamina-status'].map(id => [id, document.getElementById(id)]),
+    'action', 'hits', 'reticle', 'stamina', 'stamina-status', 'practice', 'leave', 'mode-title',
+    'wave-status', 'survival-score', 'target-score', 'remaining', 'reset-hint', 'health-panel',
+    'health-value', 'health', 'damage'].map(id => [id, document.getElementById(id)]),
 );
 
 function createRenderer() {
@@ -115,11 +117,22 @@ function startRange(renderer) {
   const direction = new THREE.Vector3();
   const velocity = new THREE.Vector3();
   const eye = new THREE.Vector3();
+  const feet = new THREE.Vector3();
+  const listenerForward = new THREE.Vector3();
+  const listenerUp = new THREE.Vector3();
   const sway = new THREE.Quaternion();
   const feel = new PlayerFeel();
   let city;
   let player;
   let weapons;
+  let survival;
+  let survivalLoad;
+  let survivalError;
+  let baseReady = false;
+  let mode;
+  let pendingMode;
+  let gameOver = false;
+  let damageFlash = 0;
   let activeIndex = 0;
   let started = false;
   let loadingFailed = false;
@@ -168,8 +181,21 @@ function startRange(renderer) {
     elements.reserve.textContent = ` / ${weapon.reserve}`;
     elements.hits.textContent = `${city.targets.score} / ${city.targets.targetCount}`;
     elements.action.textContent = phase === 'reload' ? 'Reloading…' :
-      weapon.ammo === 0 ? (weapon.reserve ? 'R  Reload' : 'T  Refill ammo') : '';
+      weapon.ammo === 0 ? (weapon.reserve ? 'R  Reload' : mode === 'survival' ? 'Out of ammo' : 'T  Refill ammo') : '';
     elements.reticle.classList.toggle('hit', hitTime > 0);
+  }
+
+  function updateSurvivalHUD() {
+    const health = String(survival.health);
+    const remaining = String(survival.remaining);
+    const status = survival.rest > 0 ? `Resupply · Next wave in ${Math.ceil(survival.rest)}s` : `Wave ${Math.max(1, survival.wave)}`;
+    if (elements['health-value'].textContent !== health) {
+      elements['health-value'].textContent = health;
+      elements.health.value = survival.health;
+    }
+    if (elements.remaining.textContent !== remaining) elements.remaining.textContent = remaining;
+    if (elements['wave-status'].textContent !== status) elements['wave-status'].textContent = status;
+    elements.damage.style.setProperty('--damage', damageFlash.toFixed(3));
   }
 
   function idle(blend = 0) {
@@ -227,7 +253,8 @@ function startRange(renderer) {
     phase = 'shoot';
     weapon.ammo--;
     audio.play(weapon.config.name, 'fire');
-    if (city.targets.fire(camera)) hitTime = 0.16;
+    const hit = mode === 'survival' ? survival.fire(camera, weapon.config.automatic ? 34 : 25) : city.targets.fire(camera);
+    if (hit) hitTime = 0.16;
     feel.fire(weapon.config.recoil);
     weapon.play('Shoot', { duration: weapon.config.interval, blend, done: idle });
     muzzleFlash.fire(weapon);
@@ -235,7 +262,7 @@ function startRange(renderer) {
   }
 
   function reset() {
-    if (phase !== 'idle') return;
+    if (mode !== 'practice' || phase !== 'idle') return;
     city.targets.reset();
     for (const weapon of weapons) weapon.resetAmmo();
     feel.refillStamina();
@@ -288,6 +315,25 @@ function startRange(renderer) {
     applyAim(nextAim < 0.001 ? 0 : nextAim > 0.999 ? 1 : nextAim);
     applyCameraPose();
 
+    if (mode === 'survival' && dt > 0) {
+      player.getFeetPosition(feet);
+      listenerForward.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      listenerUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      audio.listen(camera.position, listenerForward, listenerUp);
+      if (survival.update(dt, feet, eye)) {
+        for (const weapon of weapons) weapon.reserve = weapon.config.reserve;
+        updateHUD();
+      }
+      damageFlash = Math.max(Math.min(0.92, survival.damage / 24), damageFlash - dt * 1.65);
+      updateSurvivalHUD();
+      if (survival.health <= 0) {
+        gameOver = true;
+        showPause();
+        document.exitPointerLock();
+        return;
+      }
+    }
+
     updateSprint();
     const weapon = current();
     const sprintPose = sprinting ? weapon.sprint : null;
@@ -333,11 +379,57 @@ function startRange(renderer) {
     }
     elements.hud.hidden = true;
     elements.menu.hidden = editingLighting;
-    if (started) {
+    if (gameOver) {
+      elements.title.textContent = 'Overrun';
+      elements.message.textContent = `Reached wave ${survival.wave} · ${survival.kills} infected cleared`;
+      elements.start.textContent = 'Restart Survival';
+    } else if (started) {
       elements.title.textContent = 'Paused';
       elements.message.textContent = 'Resume to return to the city.';
-      elements.start.textContent = 'Resume range';
+      elements.start.textContent = mode === 'survival' ? 'Resume Survival' : 'Resume Range';
     }
+    if (started) elements.start.disabled = false;
+    elements.leave.hidden = !started;
+    elements.practice.hidden = started;
+  }
+
+  function placePlayer(collision, spawn = city.spawn) {
+    player = createPlayer({ collision, bounds: city.bounds, spawn });
+    player.getEyePosition(camera.position);
+    camera.lookAt(city.targets.firstCenter);
+    lookYaw = camera.rotation.y;
+    lookPitch = camera.rotation.x;
+  }
+
+  function startSession(nextMode) {
+    clearInput();
+    mode = nextMode;
+    started = true;
+    gameOver = false;
+    activeIndex = 0;
+    hitTime = damageFlash = 0;
+    feel.refillStamina();
+    updateStaminaHUD();
+    survival?.reset();
+    city.targets.reset();
+    const inSurvival = mode === 'survival';
+    city.targets.setVisible(!inSurvival);
+    const collision = inSurvival ? city.collision : city.practiceCollision;
+    placePlayer(collision, inSurvival ? city.survivalSpawn : city.spawn);
+    muzzleFlash.setCollision(collision);
+    for (const weapon of weapons) {
+      weapon.resetAmmo();
+      weapon.mount.visible = false;
+      weapon.readyPosition.copy(weapon.hip.position);
+      weapon.readyOrientation.copy(weapon.hip.orientation);
+      weapon.place(0);
+    }
+    elements['mode-title'].textContent = inSurvival ? 'Survival' : 'Practice range';
+    for (const id of ['wave-status', 'survival-score', 'health-panel']) elements[id].hidden = !inSurvival;
+    for (const id of ['target-score', 'reset-hint']) elements[id].hidden = inSurvival;
+    if (inSurvival) updateSurvivalHUD();
+    else elements.damage.style.removeProperty('--damage');
+    take();
   }
 
   document.addEventListener('pointerlockchange', () => {
@@ -345,13 +437,10 @@ function startRange(renderer) {
       showPause();
       return;
     }
+    if (!started || gameOver) startSession(pendingMode);
     elements.menu.hidden = true;
     elements.hud.hidden = false;
     audio.setPlaying(true);
-    if (!started) {
-      started = true;
-      take();
-    }
   });
   window.addEventListener('blur', () => {
     if (document.pointerLockElement === canvas) {
@@ -408,18 +497,15 @@ function startRange(renderer) {
   async function load() {
     loadingFailed = false;
     elements.start.disabled = true;
+    elements.practice.disabled = true;
     elements.message.textContent = 'Loading the city, rifle, and pistol…';
     const results = await Promise.allSettled([
       city ?? loadCity(scene, cityAnisotropy).then(loaded => {
         city = loaded;
         daylight.setCity(city);
-        muzzleFlash.setCollision(city.collision);
+        muzzleFlash.setCollision(city.practiceCollision);
         elements.lighting.disabled = false;
-        player = createPlayer(city);
-        player.getEyePosition(camera.position);
-        camera.lookAt(city.targets.firstCenter);
-        lookYaw = camera.rotation.y;
-        lookPitch = camera.rotation.x;
+        placePlayer(city.practiceCollision);
       }),
       weapons ?? loadWeapons().then(loaded => {
         weapons = loaded;
@@ -432,19 +518,42 @@ function startRange(renderer) {
       loadingFailed = true;
       elements.message.textContent = errors.map(result => result.reason.message).join(' ');
       elements.start.textContent = 'Retry loading';
+      elements.start.disabled = false;
     } else {
-      elements.message.textContent = 'Find the three targets and try both weapons.';
-      elements.start.textContent = 'Start range';
+      baseReady = true;
+      showMainMenu();
+      void preloadSurvival();
     }
-    elements.start.disabled = false;
   }
 
-  elements.start.addEventListener('click', () => {
-    if (elements.start.disabled) return;
-    if (loadingFailed) {
-      void load();
-      return;
-    }
+  function showMainMenu() {
+    elements.title.textContent = 'Rooftop Survival';
+    elements.start.disabled = !baseReady || (!survival && !survivalError);
+    elements.start.textContent = survivalError ? 'Retry Survival loading' : survival ? 'Start Survival' : 'Loading Survival…';
+    elements.message.textContent = survivalError ?? (survival ? 'Listen for movement above the street.' : 'Loading the infected. Practice Range is ready.');
+    elements.practice.hidden = false;
+    elements.practice.disabled = !baseReady;
+    elements.leave.hidden = true;
+    elements.menu.hidden = editingLighting;
+  }
+
+  function preloadSurvival() {
+    if (survivalLoad || survival) return survivalLoad;
+    survivalError = undefined;
+    survivalLoad = import('./survival.js').then(({ loadSurvival }) =>
+      loadSurvival({ scene, city, audio, anisotropy: cityAnisotropy }))
+      .then(loaded => { survival = loaded; })
+      .catch(error => { survivalError = error.message; })
+      .finally(() => {
+        survivalLoad = undefined;
+        if (!started) showMainMenu();
+      });
+    if (!started) showMainMenu();
+    return survivalLoad;
+  }
+
+  function requestPlay(nextMode) {
+    pendingMode = nextMode;
     audio.unlock();
     try {
       if (canvas.requestPointerLock) canvas.requestPointerLock()?.catch(lockError);
@@ -452,6 +561,25 @@ function startRange(renderer) {
     } catch {
       lockError();
     }
+  }
+
+  elements.start.addEventListener('click', () => {
+    if (loadingFailed) void load();
+    else if (!started && !survival) void preloadSurvival();
+    else requestPlay(mode ?? 'survival');
+  });
+  elements.practice.addEventListener('click', () => requestPlay('practice'));
+  elements.leave.addEventListener('click', () => {
+    started = false;
+    gameOver = false;
+    mode = undefined;
+    survival?.reset();
+    city.targets.reset();
+    city.targets.setVisible(true);
+    for (const weapon of weapons) weapon.mount.visible = false;
+    placePlayer(city.practiceCollision);
+    renderer.shadowMap.needsUpdate = true;
+    showMainMenu();
   });
 
   function trackFrameTime(elapsed) {
@@ -471,7 +599,7 @@ function startRange(renderer) {
   renderer.setAnimationLoop(now => {
     const elapsed = lastTime === undefined ? 0 : now - lastTime;
     lastTime = now;
-    const active = playing() && started;
+    const active = playing() && started && !gameOver;
     if (active) {
       trackFrameTime(elapsed);
       update(Math.min(elapsed / 1000, 0.05));

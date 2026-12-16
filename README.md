@@ -2,9 +2,9 @@
 
 An original first-person zombie survival game for the browser, inspired by the round-based survival of Call of Duty Zombies. The survival roadmap below describes a storm-battered coastal research station where players earn credits, restore power, and open new routes as the horde grows.
 
-The playable test range takes place in an abandoned city. Explore the streets and find three practice targets to try the supplied rifle and pistol.
+The playable build takes place in an abandoned city. In **Survival**, listen for movement on the roofs and survive escalating waves of infected. **Practice Range** lets you try the rifle and pistol against three stationary targets.
 
-## Play the city test range
+## Play the city
 
 Install dependencies with `npm install` and start Vite with `npm run dev`. Open the local URL in a desktop browser. The start and pause menus show the keyboard and mouse controls. See [setup.md](setup.md) for setup and model details.
 

@@ -99,6 +99,9 @@ export function createPlayer({ collision, bounds, spawn }) {
     get grounded() {
       return grounded;
     },
+    getFeetPosition(out) {
+      out.copy(body.start).y -= radius;
+    },
     getEyePosition(out) {
       out.copy(body.end).y += radius - eyeClearance;
     },

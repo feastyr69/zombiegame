@@ -38,6 +38,8 @@ function buildCollision(model, fencePanels) {
 }
 
 function createTargets(scene, surfaces, groundAt) {
+  const group = new THREE.Group();
+  scene.add(group);
   const targets = [];
   const steel = new THREE.MeshStandardMaterial({ color: 0x353838, roughness: 0.8 });
   const active = new THREE.MeshStandardMaterial({ color: 0xbb6230, roughness: 0.8 });
@@ -67,10 +69,12 @@ function createTargets(scene, surfaces, groundAt) {
     target.plate = add(plate, active.clone(), 1.4, 0.045, true);
     add(new THREE.CircleGeometry(radius * 0.24, 24), center, 1.4, 0.069, true);
     targets.push(target);
-    scene.add(stand);
+    group.add(stand);
   }
 
   return {
+    collision: new Octree().fromGraphNode(group),
+    setVisible(visible) { group.visible = visible; },
     firstCenter: targets[0].plate.getWorldPosition(new THREE.Vector3()),
     fire(camera) {
       camera.updateMatrixWorld();
@@ -151,19 +155,39 @@ export async function loadCity(scene, anisotropy = 1) {
   const ray = new THREE.Raycaster();
   ray.ray.direction.set(0, -1, 0);
   const modelTop = new THREE.Box3().setFromObject(model).max.y;
-  function groundAt(x, z) {
+  const walls = surfaces.filter(mesh => /^Material\.00[123]$/.test(mesh.material.name));
+  function overhead(x, z, meshes) {
     ray.ray.origin.set(x, modelTop + 1, z);
-    const hit = ray.intersectObject(ground, false)[0];
+    return ray.intersectObjects(meshes, false)[0];
+  }
+
+  function groundAt(x, z) {
+    const hit = overhead(x, z, [ground]);
     if (!hit) throw new Error(`City terrain is missing at ${x}, ${z}`);
     return hit.point;
   }
 
   const spawn = groundAt(-3 * cityScale, 5.5 * cityScale);
+  const survivalSpawn = groundAt(-6, 8);
   city.add(model);
-  const targets = createTargets(city, surfaces, groundAt);
   const collision = buildCollision(city, fencePanels);
-  const walls = surfaces.filter(mesh => /^Material\.00[123]$/.test(mesh.material.name));
+  const targets = createTargets(city, surfaces, groundAt);
+  const practiceCollision = {
+    capsuleIntersect(capsule) {
+      const wall = collision.capsuleIntersect(capsule);
+      const target = targets.collision.capsuleIntersect(capsule);
+      return target && (!wall || target.depth > wall.depth) ? target : wall;
+    },
+    rayIntersect(ray) {
+      const wall = collision.rayIntersect(ray);
+      const target = targets.collision.rayIntersect(ray);
+      return target && (!wall || target.distance < wall.distance) ? target : wall;
+    },
+  };
   addStreetDetail(city, ground, walls, groundAt);
   scene.add(city);
-  return { targets, spawn, bounds, collision, model, materials };
+  return {
+    targets, spawn, survivalSpawn, bounds, collision, practiceCollision, model, materials, groundAt,
+    roofAt(x, z) { return overhead(x, z, walls)?.point; },
+  };
 }
