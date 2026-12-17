@@ -11,6 +11,7 @@ import { createVitalsAudio } from './vitals-audio.js';
 import { createWeaponAudio } from './weapon-audio.js';
 import { createFootsteps, queueFootsteps } from './footstep-audio.js';
 import { createWeaponLoader } from './weapons.js';
+import { createTouchControls, prefersTouch } from './touch-controls.js';
 import './style.css';
 
 const worldFov = { ready: 62, sprint: 66, aim: 38 };
@@ -30,7 +31,9 @@ function createRenderer() {
   try {
     return new THREE.WebGLRenderer({ antialias: false, alpha: false });
   } catch {
-    elements.message.textContent = 'This range needs a desktop browser with WebGL 2 enabled.';
+    elements['loader-message'].textContent = 'This game needs a browser with WebGL 2 enabled.';
+    document.querySelector('.loader-mark').hidden = true;
+    elements['loader-progress'].hidden = true;
     elements.graphics.disabled = true;
     return null;
   }
@@ -156,8 +159,32 @@ function startRange(renderer) {
   let lastTime;
 
   const current = () => weapons[activeIndex];
-  const playing = () => document.pointerLockElement === canvas && !document.hidden;
-  const crouched = () => keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight');
+  const touchRoot = document.getElementById('touch-controls');
+  const rotatePrompt = document.getElementById('rotate-device');
+  const resetButton = document.getElementById('touch-reset');
+  const portrait = matchMedia('(orientation: portrait)');
+  let touchMode = prefersTouch;
+  let touchActive = false;
+  const touch = createTouchControls(touchRoot, {
+    look: (x, y) => turn(x * 2, y * 2),
+    fire, reload,
+    jump: () => { jumpRequested = true; },
+    swap: () => equip(1 - activeIndex),
+    pause: showPause,
+  });
+
+  function setTouchMode(enabled) {
+    touchMode = enabled;
+    document.body.classList.toggle('touch-ui', enabled);
+    document.getElementById('touch-help').hidden = !enabled;
+  }
+  setTouchMode(touchMode);
+  resetButton.addEventListener('click', () => reset(true));
+
+  const playing = () => !document.hidden && (touchMode
+    ? touchActive && !portrait.matches
+    : document.pointerLockElement === canvas);
+  const crouched = () => touch.state.crouch || keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight');
   const available = () => ['idle', 'sprintStart', 'sprint', 'sprintEnd'].includes(phase);
   const leavingSprint = () => phase.startsWith('sprint') || current().transition ? sprintBlend : 0;
 
@@ -288,8 +315,12 @@ function startRange(renderer) {
     updateHUD(true);
   }
 
-  function reset() {
-    if (mode !== 'practice' || phase !== 'idle') return;
+  function reset(fromMenu = false) {
+    if (mode !== 'practice' || (!fromMenu && phase !== 'idle')) return;
+    if (fromMenu) {
+      startSession('practice');
+      return;
+    }
     city.targets.reset();
     for (const weapon of weapons) weapon.resetAmmo();
     feel.refillStamina();
@@ -314,15 +345,16 @@ function startRange(renderer) {
 
   function update(dt) {
     const duck = player.setCrouched(crouched(), dt);
-    const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
-    const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
-    const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS')) - touch.state.y;
+    const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + touch.state.x;
+    const shiftHeld = touch.state.sprint || keys.has('ShiftLeft') || keys.has('ShiftRight');
     const jump = jumpRequested && !duck;
-    const wantsSprint = shiftHeld && forward > 0 && !duck && !aiming && available() &&
+    const aimHeld = aiming || touch.state.aim;
+    const wantsSprint = shiftHeld && forward > 0 && !duck && !aimHeld && available() &&
       !feel.exhausted && player.grounded && !jump;
-    const ads = aiming && (phase === 'idle' || phase === 'shoot');
+    const ads = aimHeld && (phase === 'idle' || phase === 'shoot');
     const speed = duck ? 1.9 : wantsSprint ? sprintSpeed : ads ? 2.4 : 3.8;
-    direction.set(strafe, 0, -forward).normalize()
+    direction.set(strafe, 0, -forward).clampLength(0, 1)
       .applyAxisAngle(THREE.Object3D.DEFAULT_UP, lookYaw).multiplyScalar(speed);
     if (dt > 0) {
       const groundAcceleration = direction.lengthSq() > 0 ? 12 : 18;
@@ -363,12 +395,13 @@ function startRange(renderer) {
         for (const weapon of weapons) weapon.reserve = weapon.config.reserve;
         updateHUD();
       }
+      if (touchMode && survival.damage > 0) navigator.vibrate?.(45);
       damageFlash = Math.max(Math.min(0.92, survival.damage / 24), damageFlash - dt * 1.65);
       updateSurvivalHUD(dt);
       if (survival.health <= 0) {
         gameOver = true;
         showPause();
-        document.exitPointerLock();
+        if (document.pointerLockElement === canvas) document.exitPointerLock();
         return;
       }
       vitals.update(dt, {
@@ -394,12 +427,13 @@ function startRange(renderer) {
     weapon.readyOrientation.slerp(sway, blend);
     weapon.place(aimAmount, feel.kick.value);
     weapon.update(dt);
-    if (firing && current().config.automatic) fire();
+    if ((firing || touch.state.fire) && current().config.automatic) fire();
   }
 
   function clearInput() {
     sampleTime = sampleFrames = slowWindows = 0;
     keys.clear();
+    touch.clear();
     firing = false;
     aiming = false;
     sprinting = false;
@@ -414,6 +448,10 @@ function startRange(renderer) {
   }
 
   function showPause() {
+    touchActive = false;
+    rotatePrompt.hidden = true;
+    touchRoot.hidden = true;
+    resetButton.hidden = !(touchMode && mode === 'practice' && started);
     clearInput();
     audio.setPlaying(false);
     baseFov = worldFov.ready;
@@ -490,28 +528,51 @@ function startRange(renderer) {
     take();
   }
 
-  document.addEventListener('pointerlockchange', () => {
-    if (!playing()) {
-      showPause();
-      return;
-    }
+  function refreshTouchSession() {
+    const rotate = touchActive && portrait.matches;
+    rotatePrompt.hidden = !rotate;
+    touchRoot.hidden = !touchActive || rotate;
+    elements.hud.hidden = rotate;
+    audio.setPlaying(!rotate);
+    if (rotate) clearInput();
+    else lastTime = undefined;
+  }
+
+  function enterPlay() {
     if (!started || gameOver) startSession(pendingMode);
     else if (mode === 'survival') updateSurvivalHUD();
     elements.menu.hidden = true;
     elements.hud.hidden = false;
-    audio.setPlaying(true);
-  });
-  window.addEventListener('blur', () => {
-    if (document.pointerLockElement === canvas) {
-      showPause();
-      document.exitPointerLock();
+    resetButton.hidden = true;
+    if (touchMode) refreshTouchSession();
+    else audio.setPlaying(true);
+  }
+
+  portrait.addEventListener('change', () => {
+    if (touchActive) {
+      clearInput();
+      refreshTouchSession();
     }
   });
+
+  document.addEventListener('fullscreenchange', () => {
+    if (touchActive && !document.fullscreenElement) showPause();
+  });
+
+  document.addEventListener('pointerlockchange', () => {
+    if (touchMode) return;
+    if (playing()) enterPlay();
+    else if (started) showPause();
+  });
+
+  function pauseOnFocusLoss() {
+    if (touchActive || document.pointerLockElement === canvas) showPause();
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+  }
+
+  window.addEventListener('blur', pauseOnFocusLoss);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && (started || document.pointerLockElement === canvas)) {
-      showPause();
-      if (document.pointerLockElement === canvas) document.exitPointerLock();
-    }
+    if (document.hidden) pauseOnFocusLoss();
   });
   const lockError = () => {
     elements.message.textContent = 'Mouse capture was blocked. Click to try again.';
@@ -532,15 +593,17 @@ function startRange(renderer) {
     }
   });
   window.addEventListener('keyup', event => keys.delete(event.code));
-  document.addEventListener('mousemove', event => {
-    if (!playing()) return;
+  function turn(x, y) {
     const sensitivity = THREE.MathUtils.lerp(0.0021, 0.00135, aimAmount);
-    lookYaw -= event.movementX * sensitivity;
-    lookPitch = THREE.MathUtils.clamp(lookPitch - event.movementY * sensitivity, -1.48, 1.48);
+    lookYaw -= x * sensitivity;
+    lookPitch = THREE.MathUtils.clamp(lookPitch - y * sensitivity, -1.48, 1.48);
     applyCameraPose();
+  }
+  document.addEventListener('mousemove', event => {
+    if (!touchMode && playing()) turn(event.movementX, event.movementY);
   });
   canvas.addEventListener('mousedown', event => {
-    if (!playing()) return;
+    if (touchMode || !playing()) return;
     if (event.button === 0) {
       firing = true;
       fire();
@@ -559,6 +622,7 @@ function startRange(renderer) {
     elements.loader.hidden = false;
     elements['loader-message'].textContent = 'Preparing the city…';
     elements['loader-progress'].value = 0;
+    elements['loader-progress'].hidden = false;
     elements['loader-retry'].hidden = true;
     elements.start.disabled = true;
     elements.practice.disabled = true;
@@ -604,6 +668,7 @@ function startRange(renderer) {
     elements.practice.hidden = false;
     elements.practice.disabled = !baseReady;
     elements.leave.hidden = true;
+    resetButton.hidden = true;
     elements.menu.hidden = false;
   }
 
@@ -627,9 +692,30 @@ function startRange(renderer) {
     return survivalLoad;
   }
 
+  async function enterFullscreen() {
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.();
+      if (touchActive) await screen.orientation?.lock?.('landscape');
+    } catch {
+      // The rotate prompt handles devices that cannot lock orientation.
+    }
+  }
+
+  for (const button of [elements.start, elements.practice]) {
+    button.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'touch' || event.pointerType === 'mouse') setTouchMode(event.pointerType === 'touch');
+    });
+  }
+
   function requestPlay(nextMode) {
     pendingMode = nextMode;
     audio.unlock();
+    if (touchMode) {
+      touchActive = true;
+      void enterFullscreen();
+      enterPlay();
+      return;
+    }
     try {
       if (canvas.requestPointerLock) canvas.requestPointerLock()?.catch(lockError);
       else lockError();
@@ -679,6 +765,7 @@ function startRange(renderer) {
     motion: elements['reduced-motion'],
     description: elements['graphics-description'],
     hdrAvailable: frameEffects.hdrAvailable,
+    defaultPreset: prefersTouch ? 'performance' : 'balanced',
     apply(_name, preset, motion) {
       const renderingChanged = quality !== preset;
       reducedMotion = motion;

@@ -13,7 +13,7 @@ export const graphicsPresets = {
 
 const storageKey = 'rooftop-survival.graphics';
 
-export function createGraphicsSettings({ dialog, button, preset, motion, description, hdrAvailable, apply }) {
+export function createGraphicsSettings({ dialog, button, preset, motion, description, hdrAvailable, defaultPreset = 'balanced', apply }) {
   const systemMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let saved;
   try {
@@ -22,7 +22,7 @@ export function createGraphicsSettings({ dialog, button, preset, motion, descrip
     // Settings still work for this session when storage is unavailable.
   }
   const savedPreset = saved?.preset;
-  preset.value = typeof savedPreset === 'string' && Object.hasOwn(graphicsPresets, savedPreset) ? savedPreset : 'balanced';
+  preset.value = typeof savedPreset === 'string' && Object.hasOwn(graphicsPresets, savedPreset) ? savedPreset : defaultPreset;
   let motionPreference = typeof saved?.reducedMotion === 'boolean' ? saved.reducedMotion : undefined;
 
   function refresh() {

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Abandoned City | Rooftop Survival</title>
   </head>
   <body>
@@ -37,12 +37,25 @@
         <button id="loader-retry" class="secondary" hidden>Retry loading</button>
       </div>
     </main>
+    <div id="touch-controls" hidden>
+      <div class="touch-look" aria-hidden="true"></div>
+      <div class="touch-stick" aria-hidden="true"><div></div></div>
+      <button class="touch-pause" data-action="pause">Pause</button>
+      <div class="touch-actions">
+        <button data-action="aim">Aim</button><button data-action="fire">Fire</button>
+        <button data-action="sprint" aria-pressed="false">Sprint</button><button data-action="jump">Jump</button>
+        <button data-action="crouch" aria-pressed="false">Crouch</button><button data-action="reload">Reload</button>
+        <button data-action="swap">Swap</button>
+      </div>
+    </div>
+    <div id="rotate-device" role="status" hidden>Rotate your device to landscape to play.</div>
     <main id="menu" hidden>
       <div class="panel">
         <p class="location">ABANDONED CITY</p>
         <h1 id="title">Rooftop Survival</h1>
         <p id="message" role="status">Listen for movement above the street.</p>
         <progress id="survival-progress" max="100" value="0" aria-label="Loading Survival assets" hidden></progress>
+        <p id="touch-help" hidden>Use the left stick to move. Drag the right side to look.</p>
         <dl class="controls">
           <div><dt>Move</dt><dd><kbd>W A S D</kbd></dd></div>
           <div><dt>Look</dt><dd>Mouse</dd></div>
@@ -58,6 +71,7 @@
         </dl>
         <button id="start" disabled>Start Survival</button>
         <button id="practice" class="secondary" disabled>Practice Range</button>
+        <button id="touch-reset" class="secondary" hidden>Reset Range</button>
         <button id="leave" class="secondary" hidden>Main menu</button>
         <button id="graphics" class="secondary">Graphics</button>
       </div>
