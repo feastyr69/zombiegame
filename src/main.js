@@ -765,6 +765,7 @@ function startRange(renderer) {
     motion: elements['reduced-motion'],
     description: elements['graphics-description'],
     hdrAvailable: frameEffects.hdrAvailable,
+    mobile: prefersTouch,
     defaultPreset: prefersTouch ? 'performance' : 'balanced',
     apply(_name, preset, motion) {
       const renderingChanged = quality !== preset;

@@ -11,9 +11,18 @@ export const graphicsPresets = {
   },
 };
 
+const mobilePresets = {
+  ...graphicsPresets,
+  balanced: {
+    ...graphicsPresets.performance,
+    description: 'Higher adaptive resolution with mobile compatible effects.',
+    scales: graphicsPresets.balanced.scales,
+  },
+};
+
 const storageKey = 'rooftop-survival.graphics';
 
-export function createGraphicsSettings({ dialog, button, preset, motion, description, hdrAvailable, defaultPreset = 'balanced', apply }) {
+export function createGraphicsSettings({ dialog, button, preset, motion, description, hdrAvailable, defaultPreset = 'balanced', mobile = false, apply }) {
   const systemMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let saved;
   try {
@@ -27,7 +36,7 @@ export function createGraphicsSettings({ dialog, button, preset, motion, descrip
 
   function refresh() {
     motion.checked = motionPreference ?? systemMotion.matches;
-    const quality = graphicsPresets[preset.value];
+    const quality = (mobile ? mobilePresets : graphicsPresets)[preset.value];
     const fallback = quality.hdr && !hdrAvailable;
     description.textContent = quality.description + (fallback ? ' Using standard-range optics on this device.' : '');
     apply(preset.value, quality, motion.checked);

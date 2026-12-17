@@ -20,14 +20,16 @@ export function createTouchControls(root, { look, fire, jump, reload, swap, paus
 
   root.addEventListener('pointerdown', event => {
     if (event.pointerType !== 'touch') return;
-    const action = event.target.closest('button')?.dataset.action;
+    const button = event.target.closest('button');
+    const action = button?.dataset.action;
     if (action) {
       if (action === 'crouch' || action === 'sprint') {
         state[action] = !state[action];
-        event.target.closest('button').setAttribute('aria-pressed', state[action]);
+        button.setAttribute('aria-pressed', state[action]);
       } else if (action === 'fire' || action === 'aim') {
         if (state[action]) return;
-        held.set(event.pointerId, action);
+        held.set(event.pointerId, button);
+        button.setAttribute('aria-pressed', 'true');
         state[action] = true;
         if (action === 'fire') fire();
       } else {
@@ -38,6 +40,7 @@ export function createTouchControls(root, { look, fire, jump, reload, swap, paus
       if (movement) return;
       const rect = stick.getBoundingClientRect();
       movement = { id: event.pointerId, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      stick.dataset.active = '';
       moveStick(event.clientX - movement.x, event.clientY - movement.y);
     } else if (event.target.classList.contains('touch-look') && !camera) {
       camera = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -56,11 +59,16 @@ export function createTouchControls(root, { look, fire, jump, reload, swap, paus
   function release({ pointerId }) {
     if (pointerId === movement?.id) {
       movement = null;
+      delete stick.dataset.active;
       moveStick(0, 0);
     }
     if (pointerId === camera?.id) camera = null;
-    if (held.has(pointerId)) state[held.get(pointerId)] = false;
-    held.delete(pointerId);
+    const button = held.get(pointerId);
+    if (button) {
+      state[button.dataset.action] = false;
+      button.setAttribute('aria-pressed', 'false');
+      held.delete(pointerId);
+    }
   }
 
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) root.addEventListener(type, release);
@@ -73,6 +81,7 @@ export function createTouchControls(root, { look, fire, jump, reload, swap, paus
       held.clear();
       Object.assign(state, { x: 0, y: 0, fire: false, aim: false, crouch: false, sprint: false });
       knob.style.transform = '';
+      delete stick.dataset.active;
       for (const button of root.querySelectorAll('[aria-pressed]')) button.setAttribute('aria-pressed', 'false');
     },
   };

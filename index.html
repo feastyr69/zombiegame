@@ -40,12 +40,31 @@
     <div id="touch-controls" hidden>
       <div class="touch-look" aria-hidden="true"></div>
       <div class="touch-stick" aria-hidden="true"><div></div></div>
-      <button class="touch-pause" data-action="pause">Pause</button>
+      <button type="button" data-action="pause" aria-label="Pause" class="touch-pause">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg>
+        </button>
       <div class="touch-actions">
-        <button data-action="aim">Aim</button><button data-action="fire">Fire</button>
-        <button data-action="sprint" aria-pressed="false">Sprint</button><button data-action="jump">Jump</button>
-        <button data-action="crouch" aria-pressed="false">Crouch</button><button data-action="reload">Reload</button>
-        <button data-action="swap">Swap</button>
+        <button type="button" data-action="aim" aria-label="Aim" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4 M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"/></svg>
+        </button>
+        <button type="button" data-action="fire" aria-label="Fire" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v3m0 14v3M2 12h3m14 0h3 M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z M12 10v4m-2-2h4"/></svg>
+        </button>
+        <button type="button" data-action="sprint" aria-label="Sprint" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 7 7-7 7m7-14 7 7-7 7"/></svg>
+        </button>
+        <button type="button" data-action="jump" aria-label="Jump">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V4m-5 5 5-5 5 5M5 21h14"/></svg>
+        </button>
+        <button type="button" data-action="crouch" aria-label="Crouch" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm-3 4-5 5h7l3 6h-5M8 14l-3 6"/></svg>
+        </button>
+        <button type="button" data-action="reload" aria-label="Reload">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8a8 8 0 1 0 0 8m0-13v5h-5"/></svg>
+        </button>
+        <button type="button" data-action="swap" aria-label="Switch weapon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4"/></svg>
+        </button>
       </div>
     </div>
     <div id="rotate-device" role="status" hidden>Rotate your device to landscape to play.</div>

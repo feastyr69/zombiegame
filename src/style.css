@@ -72,9 +72,54 @@ button:disabled { opacity: .5; cursor: wait; }
 .touch-look { position: absolute; inset: 0 0 0 38%; pointer-events: auto; }
 .touch-stick { position: absolute; left: calc(env(safe-area-inset-left) + 20px); bottom: calc(env(safe-area-inset-bottom) + 18px); width: 94px; height: 94px; display: grid; place-items: center; border: 1px solid #80929e; border-radius: 50%; background: #101b2088; pointer-events: auto; }
 .touch-stick > div { width: 35px; height: 35px; border-radius: 50%; background: #ffb658aa; pointer-events: none; }
-.touch-actions { position: absolute; right: calc(env(safe-area-inset-right) + 12px); bottom: calc(env(safe-area-inset-bottom) + 12px); display: grid; grid-template-columns: repeat(2, auto); gap: 4px; }
-#touch-controls button { width: auto; min-height: 44px; min-width: 52px; padding: 4px 8px; pointer-events: auto; background: #101b20dc; border: 1px solid #547071; color: #edf3ef; font-size: 12px; }
-#touch-controls button:is(:active, [aria-pressed="true"]) { background: #ffb658; color: #172021; }
+.touch-actions {
+  position: absolute;
+  right: calc(env(safe-area-inset-right) + 14px);
+  bottom: calc(env(safe-area-inset-bottom) + 12px);
+  display: grid;
+  grid-template-columns: 44px 44px 58px;
+  grid-template-areas: ". aim fire" "sprint jump fire" "crouch reload swap";
+  gap: 5px;
+  align-items: center;
+}
+#touch-controls button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  background: #101b20;
+  border: 1px solid #80929e;
+  border-radius: 50%;
+  color: #edf3ef;
+  opacity: .6;
+}
+#touch-controls button svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+#touch-controls button:is(:active, [aria-pressed="true"]) {
+  opacity: 1;
+  border-color: #ffb658;
+  color: #ffb658;
+}
+.touch-actions [data-action="fire"] { grid-area: fire; }
+#touch-controls [data-action="fire"] { width: 58px; height: 58px; }
+.touch-actions [data-action="aim"] { grid-area: aim; }
+.touch-actions [data-action="jump"] { grid-area: jump; }
+.touch-actions [data-action="sprint"] { grid-area: sprint; }
+.touch-actions [data-action="crouch"] { grid-area: crouch; }
+.touch-actions [data-action="reload"] { grid-area: reload; }
+.touch-actions [data-action="swap"] { grid-area: swap; justify-self: center; }
+.touch-stick { opacity: .6; background: #101b20; }
+.touch-stick[data-active] { opacity: 1; }
 .touch-pause { position: absolute; top: calc(env(safe-area-inset-top) + 8px); right: calc(env(safe-area-inset-right) + 12px); }
 #rotate-device { display: grid; place-items: center; padding: 24px; text-align: center; background: #101b20; color: #ffb658; }
 .touch-ui .controls, .touch-ui #range-controls { display: none; }
