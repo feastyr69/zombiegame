@@ -96,6 +96,9 @@ export function createMuzzleFlash(scene, viewLayer) {
 
   return {
     load,
+    get needsWorldShadow() {
+      return worldLight.visible && worldLight.castShadow && worldLight.shadow.needsUpdate;
+    },
     setShadowEnabled(enabled) {
       worldLight.castShadow = enabled;
       // Allocate a valid cube shadow map on the next world pass, even between shots.

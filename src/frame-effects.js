@@ -24,9 +24,9 @@ export function createFrameEffects(renderer) {
   const samples = hdrAvailable
     ? Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES))
     : [];
-  const bloomX = new THREE.WebGLRenderTarget(1, 1, { type: target.texture.type, depthBuffer: false });
-  const bloomY = bloomX.clone();
-  const exposure = [bloomX.clone(), bloomX.clone()];
+  const exposure = Array.from({ length: 2 }, () => new THREE.WebGLRenderTarget(1, 1, {
+    type: target.texture.type, depthBuffer: false,
+  }));
   const weaponTarget = new THREE.WebGLRenderTarget(1, 1, {
     type: target.texture.type, resolveDepthBuffer: false,
   });
@@ -39,7 +39,6 @@ export function createFrameEffects(renderer) {
   let previousPoseReady = false;
   let exposureIndex = 0;
   let exposureReady = false;
-  let bloomStrength = 0;
   let balanced = false;
 
   function pass(uniforms, fragmentShader) {
@@ -67,39 +66,6 @@ export function createFrameEffects(renderer) {
       float last = ready ? texture2D(previous, vec2(0.5)).r : 1.0;
       float blend = 1.0 - exp(-dt * 0.65);
       gl_FragColor = vec4(mix(last, desired, blend), 0.0, 0.0, 1.0);
-    }
-  `);
-
-  const bloomPass = pass({
-    image: null, stepUv: new THREE.Vector2(), extract: true, singlePass: false,
-    threshold: new THREE.Vector2(hdrAvailable ? 1.35 : 0.58, hdrAvailable ? 2.7 : 0.98),
-  }, `
-    varying vec2 imageUv;
-    uniform sampler2D image;
-    uniform vec2 stepUv;
-    uniform vec2 threshold;
-    uniform bool extract;
-    uniform bool singlePass;
-
-    vec3 sampleLight(vec2 uv) {
-      vec3 color = texture2D(image, uv).rgb;
-      if (!extract) return color;
-      float peak = max(color.r, max(color.g, color.b));
-      return min(color, vec3(7.0)) * smoothstep(threshold.x, threshold.y, peak);
-    }
-
-    void main() {
-      vec3 light;
-      if (singlePass) {
-        vec2 diagonal = vec2(stepUv.x, -stepUv.y);
-        light = 0.25 * (sampleLight(imageUv + stepUv) + sampleLight(imageUv - stepUv)
-          + sampleLight(imageUv + diagonal) + sampleLight(imageUv - diagonal));
-      } else {
-        light = sampleLight(imageUv) * 0.40;
-        light += (sampleLight(imageUv + stepUv) + sampleLight(imageUv - stepUv)) * 0.24;
-        light += (sampleLight(imageUv + 2.0 * stepUv) + sampleLight(imageUv - 2.0 * stepUv)) * 0.06;
-      }
-      gl_FragColor = vec4(light, 1.0);
     }
   `);
 
@@ -135,18 +101,15 @@ export function createFrameEffects(renderer) {
   weaponBlur.toneMapped = false;
 
   const output = pass({
-    image: target.texture, bloom: bloomX.texture, exposure: null, pixelUv: new THREE.Vector2(),
-    aspect: 1, aim: 0, bloomStrength: 0, lensEnabled: false, useExposure: false, balanced: false,
+    image: target.texture, exposure: null, aspect: 1, aim: 0,
+    lensEnabled: false, useExposure: false, balanced: false,
     poseDelta: new THREE.Matrix3(), projectionScale: new THREE.Vector2(1, 1), turnBlur: 0, sprintBlur: 0,
   }, `
     varying vec2 imageUv;
     uniform sampler2D image;
-    uniform sampler2D bloom;
     uniform sampler2D exposure;
-    uniform vec2 pixelUv;
     uniform float aspect;
     uniform float aim;
-    uniform float bloomStrength;
     uniform bool lensEnabled;
     uniform bool useExposure;
     uniform bool balanced;
@@ -171,7 +134,6 @@ export function createFrameEffects(renderer) {
 
     void main() {
       vec2 uv = imageUv;
-      vec2 fringe = vec2(0.0);
       float vignette = 1.0;
       if (lensEnabled) {
         vec2 p = imageUv * 2.0 - 1.0;
@@ -183,17 +145,11 @@ export function createFrameEffects(renderer) {
         float scale = tan(r * angle) / (r * tan(angle));
         float strength = mix(1.0, 0.16, aim);
         uv = 0.5 + 0.5 * p * mix(1.0, scale, strength);
-        fringe = p * pixelUv * smoothstep(0.53, 1.0, radius) * strength * 1.15;
         float aperture = length((imageUv - vec2(0.5, 0.515)) * vec2(1.72, 2.18));
         vignette -= 0.76 * smoothstep(0.56, 1.22, aperture);
       }
 
-      vec3 center = texture2D(image, uv).rgb;
-      if (lensEnabled) {
-        center.r = texture2D(image, clamp(uv + fringe, 0.0, 1.0)).r;
-        center.b = texture2D(image, clamp(uv - fringe, 0.0, 1.0)).b;
-      }
-      vec3 color = center;
+      vec3 color = texture2D(image, uv).rgb;
       if (turnBlur > 0.0 || sprintBlur > 0.0) {
         vec2 span = blurSpan(uv);
         vec2 first = span * (balanced ? 0.1667 : 0.5);
@@ -207,7 +163,6 @@ export function createFrameEffects(renderer) {
         color /= balanced ? 7.0 : 3.0;
       }
 
-      color += bloomStrength * texture2D(bloom, uv).rgb;
       if (useExposure) color *= texture2D(exposure, vec2(0.5)).r;
       gl_FragColor = vec4(max(color, vec3(0.0)) * vignette, 1.0);
       #include <tonemapping_fragment>
@@ -232,10 +187,8 @@ export function createFrameEffects(renderer) {
         target.samples = sampleCount;
       }
       if (!balanced) {
-        bloomY.dispose();
         for (const buffer of exposure) buffer.dispose();
       }
-      bloomStrength = quality.bloom;
       exposureReady = previousPoseReady = false;
     },
     resetExposure() { exposureReady = false; },
@@ -243,11 +196,6 @@ export function createFrameEffects(renderer) {
     begin() {
       renderer.getDrawingBufferSize(renderTargetSize);
       target.setSize(Math.max(1, renderTargetSize.x), Math.max(1, renderTargetSize.y));
-      const divisor = balanced ? 4 : 8;
-      const width = Math.max(1, Math.ceil(target.width / divisor));
-      const height = Math.max(1, Math.ceil(target.height / divisor));
-      bloomX.setSize(width, height);
-      if (balanced) bloomY.setSize(width, height);
       renderer.setRenderTarget(target);
     },
     finishWorld(dt) {
@@ -283,19 +231,6 @@ export function createFrameEffects(renderer) {
       draw(weaponBlur, target);
     },
     end({ aim, reducedMotion, survival, active, dt, sprint, camera }) {
-      const bloom = bloomPass.uniforms;
-      bloom.image.value = target.texture;
-      bloom.stepUv.value.set(0.85 / bloomX.width, balanced ? 0 : 0.85 / bloomX.height);
-      bloom.extract.value = true;
-      bloom.singlePass.value = !balanced;
-      draw(bloomPass, bloomX);
-      if (balanced) {
-        bloom.image.value = bloomX.texture;
-        bloom.stepUv.value.set(0, 0.85 / bloomY.height);
-        bloom.extract.value = false;
-        draw(bloomPass, bloomY);
-      }
-
       const uniforms = output.uniforms;
       const validMotion = active && survival && !reducedMotion && dt > 0 && dt < 0.12;
       const projection = camera.projectionMatrix.elements;
@@ -311,10 +246,7 @@ export function createFrameEffects(renderer) {
       previousPose.copy(camera.quaternion);
       previousPoseReady = validMotion;
       uniforms.sprintBlur.value = validMotion ? sprint * 0.09 : 0;
-      uniforms.pixelUv.value.set(1 / target.width, 1 / target.height);
       uniforms.aspect.value = target.width / target.height;
-      uniforms.bloomStrength.value = bloomStrength;
-      uniforms.bloom.value = balanced ? bloomY.texture : bloomX.texture;
       uniforms.balanced.value = balanced;
       uniforms.lensEnabled.value = survival;
       uniforms.useExposure.value = balanced;

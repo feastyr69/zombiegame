@@ -31,14 +31,14 @@ export function createCityAtmosphere(renderer, camera, horizon) {
   const screenSize = new THREE.Vector2();
   const resolution = new THREE.Vector2(1, 1);
   const cameraRange = new THREE.Vector2(camera.near, camera.far);
-  const gtao = createPass(GTAOShader, { SAMPLES: 16 }, {
+  const gtao = createPass(GTAOShader, { SAMPLES: 12 }, {
     tDepth: depthTexture, tNoise: noise, resolution,
     cameraNear: camera.near, cameraFar: camera.far,
     cameraProjectionMatrix: camera.projectionMatrix,
     cameraProjectionMatrixInverse: camera.projectionMatrixInverse,
     radius: 0.85, thickness: 0.65, scale: 1.2,
   });
-  const denoiseSamples = 8;
+  const denoiseSamples = 6;
   const denoise = createPass(PoissonDenoiseShader, {
     SAMPLES: denoiseSamples,
     SAMPLE_VECTORS: generatePdSamplePointInitializer(denoiseSamples, 2, 1),

@@ -100,7 +100,7 @@ function startRange(renderer) {
   let slowWindows = 0;
   let quality;
   let reducedMotion = false;
-  let nextShadowUpdate = 0;
+  let nextSunShadowUpdate = 0;
   const updatePixelRatio = () => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality.pixelRatioCap) * quality.scales[scaleIndex]);
   };
@@ -703,7 +703,7 @@ function startRange(renderer) {
         weaponKey.shadow.map.dispose();
         weaponKey.shadow.map = null;
       }
-      nextShadowUpdate = 0;
+      nextSunShadowUpdate = 0;
       renderer.shadowMap.needsUpdate = true;
       resize();
     },
@@ -725,10 +725,12 @@ function startRange(renderer) {
     muzzleFlash.update(now, viewCamera, active);
     daylight.updateEnvironment();
     daylight.renderAtmosphere();
-    if (active && now >= nextShadowUpdate) {
+    if (renderer.shadowMap.needsUpdate || (active && now >= nextSunShadowUpdate)) {
+      daylight.markWorldShadow();
       renderer.shadowMap.needsUpdate = true;
-      nextShadowUpdate = now + quality.shadowInterval;
+      nextSunShadowUpdate = now + quality.shadowInterval;
     }
+    if (muzzleFlash.needsWorldShadow) renderer.shadowMap.needsUpdate = true;
     frame.aim = aimAmount;
     frame.reducedMotion = reducedMotion;
     frame.survival = mode !== 'practice';
@@ -736,7 +738,6 @@ function startRange(renderer) {
     frame.dt = elapsed / 1000;
     frame.sprint = feel.runBlend;
     frame.camera = camera;
-    if (renderer.shadowMap.needsUpdate) daylight.markWorldShadow();
     frameEffects.begin();
     renderer.clear();
     muzzleFlash.setViewPass(false);

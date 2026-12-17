@@ -1,13 +1,13 @@
 export const graphicsPresets = {
   balanced: {
-    description: 'Detailed shadows, reflections, and full post-processing. Resolution scales under load.',
-    pixelRatioCap: 1, scales: [0.8, 0.75, 0.67], shadowSize: 2048, shadowInterval: 0, aoDivisor: 2,
-    hdr: true, samples: 4, bloom: 0.24,
+    description: 'Detailed shadows and reflections with adaptive resolution.',
+    pixelRatioCap: 1, scales: [0.8, 0.75, 0.67], shadowSize: 2048, shadowInterval: 1000 / 30, aoDivisor: 3,
+    hdr: true, samples: 4,
   },
   performance: {
-    description: 'Lower resolution and lighter bloom and blur. Keeps the same wide-angle optics.',
+    description: 'Lower resolution and simpler blur with the same wide-angle optics.',
     pixelRatioCap: 1, scales: [0.65], shadowSize: 1024, shadowInterval: 1000 / 15, aoDivisor: 0,
-    hdr: false, samples: 0, bloom: 0.20,
+    hdr: false, samples: 0,
   },
 };
 
