@@ -19,7 +19,11 @@ Thumbs.db
 *.crdownload
 *.part
 
-# Game assets (models, textures, audio, and other binary content)
-assets/
-models/
-sounds/
+# Game assets are required by the Pages build.
+!assets/
+!assets/**
+!models/
+!models/**
+models/zombie/Ch10_nonPBR.fbx
+!sounds/
+!sounds/**
