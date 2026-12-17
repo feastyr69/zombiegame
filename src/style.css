@@ -127,3 +127,65 @@ button:disabled { opacity: .5; cursor: wait; }
 .touch-ui #hud .ammo { margin-right: calc(env(safe-area-inset-right) + 12px); }
 .touch-ui #hud .score { top: calc(env(safe-area-inset-top) + 108px); margin-right: calc(env(safe-area-inset-right) + 12px); }
 .touch-ui #hud .status { margin: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-left) + 12px); }
+
+/* Keep the city visible behind the menu and darken the side that holds text. */
+:root { --menu-ink: #e4ded4; --menu-accent: #cc756c; }
+#menu {
+  place-items: end start;
+  color: var(--menu-ink);
+  padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(clamp(20px, 7vw, 110px), env(safe-area-inset-left));
+  background: linear-gradient(90deg, #100e0ef5, #100e0e99 45%, #100e0e38), linear-gradient(0deg, #100e0edd, transparent 58%);
+}
+.menu-content { width: min(100%, 31rem); margin-block-end: clamp(0px, 5dvh, 48px); }
+#menu h1 { font: 700 clamp(30px, 7vw, 76px)/.98 Georgia, serif; letter-spacing: -.045em; }
+#menu #message { color: #c4b9ae; }
+.menu-actions { display: grid; justify-items: start; gap: 0; }
+#menu button { width: auto; min-height: 44px; margin: 0; padding: 5px 10px; border: 0; border-left: 2px solid transparent; background: transparent; color: inherit; text-align: left; }
+#menu #start { border-left-color: var(--menu-accent); color: #f3d8ce; }
+#menu button:is(:hover, :focus-visible):enabled { background: #1c1414; border-left-color: var(--menu-accent); color: #fff2e6; }
+#survival-progress { margin: 0 0 8px; }
+#loader, #rotate-device { background: #100e0e; color: var(--menu-ink); }
+#loader .location { color: var(--menu-accent); }
+#loader .loader-mark { border-color: #392b2b; border-top-color: var(--menu-accent); }
+#loader-progress, #survival-progress { accent-color: var(--menu-accent); }
+#loader-progress::-webkit-progress-value, #survival-progress::-webkit-progress-value { background: var(--menu-accent); }
+#loader-progress::-moz-progress-bar, #survival-progress::-moz-progress-bar { background: var(--menu-accent); }
+#controls-dialog, #graphics-dialog { max-height: calc(100dvh - 24px); overflow: auto; background: #181414; color: var(--menu-ink); border-color: #563a38; border-top-color: var(--menu-accent); }
+#controls-dialog::backdrop { background: #100e0edb; }
+#controls-dialog fieldset { min-inline-size: 0; border: 1px solid #563a38; }
+.control-setting { display: grid; min-height: 44px; padding: 4px 0; gap: 2px; }
+.control-setting span { display: flex; justify-content: space-between; gap: 12px; }
+.control-setting input { accent-color: var(--menu-accent); }
+.control-preview { display: flex; align-items: center; justify-content: space-between; padding-inline: 12px; height: 58px; background: #0e0c0c; }
+.control-preview span { font-size: calc(26px * var(--control-size, 1)); color: var(--menu-ink); opacity: var(--control-opacity, .6); }
+
+.touch-move { position: absolute; inset: 32% 65% env(safe-area-inset-bottom) env(safe-area-inset-left); pointer-events: auto; }
+.touch-stick {
+  --stick-size: clamp(72px, calc(88px * var(--control-size, 1)), 106px);
+  width: var(--stick-size); height: var(--stick-size);
+  left: min(65px, 50%); top: auto; bottom: 14px;
+  translate: -50% 0; pointer-events: none;
+  opacity: var(--control-opacity, .6);
+}
+.touch-stick[data-active] { bottom: auto; translate: -50% -50%; }
+.touch-stick > div { width: 38%; height: 38%; }
+.touch-actions {
+  --button-size: max(44px, calc(46px * var(--control-size, 1)));
+  --fire-size: clamp(52px, calc(58px * var(--control-size, 1)), 70px);
+  grid-template-columns: var(--button-size) var(--button-size) var(--fire-size);
+  grid-template-areas: ". aim fire" ". jump crouch" ". reload swap";
+  bottom: calc(env(safe-area-inset-bottom) + 8px);
+}
+#touch-controls button {
+  width: var(--button-size, 44px); height: var(--button-size, 44px);
+  opacity: var(--control-opacity, .6); background: #171414; border-color: #8e8078; color: #efe4d6;
+}
+#touch-controls button svg { width: calc(20px * var(--control-size, 1)); height: calc(20px * var(--control-size, 1)); }
+#touch-controls [data-action="fire"] { width: var(--fire-size); height: var(--fire-size); }
+#touch-controls button:is(:active, [aria-pressed="true"]) { color: #ffd4c7; border-color: var(--menu-accent); opacity: 1; }
+#touch-controls [data-action="sprint"] { position: fixed; left: calc(env(safe-area-inset-left) + 42px); bottom: calc(env(safe-area-inset-bottom) + 126px); }
+.touch-ui #hud .score { right: auto; left: 0; text-align: left; margin-left: calc(env(safe-area-inset-left) + 12px); }
+@media (max-height: 360px) {
+  .touch-actions { --button-size: 44px; --fire-size: 52px; gap: 3px; }
+  .menu-content { margin-block-end: 0; }
+}

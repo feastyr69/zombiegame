@@ -12,6 +12,7 @@ import { createWeaponAudio } from './weapon-audio.js';
 import { createFootsteps, queueFootsteps } from './footstep-audio.js';
 import { createWeaponLoader } from './weapons.js';
 import { createTouchControls, prefersTouch } from './touch-controls.js';
+import { createControlSettings } from './control-settings.js';
 import './style.css';
 
 const worldFov = { ready: 62, sprint: 66, aim: 38 };
@@ -160,13 +161,14 @@ function startRange(renderer) {
 
   const current = () => weapons[activeIndex];
   const touchRoot = document.getElementById('touch-controls');
+  const controlSettings = createControlSettings(touchRoot);
   const rotatePrompt = document.getElementById('rotate-device');
   const resetButton = document.getElementById('touch-reset');
   const portrait = matchMedia('(orientation: portrait)');
   let touchMode = prefersTouch;
   let touchActive = false;
   const touch = createTouchControls(touchRoot, {
-    look: (x, y) => turn(x * 2, y * 2),
+    look: (x, y) => turn(x, y, true),
     fire, reload,
     jump: () => { jumpRequested = true; },
     swap: () => equip(1 - activeIndex),
@@ -395,7 +397,7 @@ function startRange(renderer) {
         for (const weapon of weapons) weapon.reserve = weapon.config.reserve;
         updateHUD();
       }
-      if (touchMode && survival.damage > 0) navigator.vibrate?.(45);
+      if (touchMode && controlSettings.vibration && survival.damage > 0) navigator.vibrate?.(45);
       damageFlash = Math.max(Math.min(0.92, survival.damage / 24), damageFlash - dt * 1.65);
       updateSurvivalHUD(dt);
       if (survival.health <= 0) {
@@ -593,8 +595,10 @@ function startRange(renderer) {
     }
   });
   window.addEventListener('keyup', event => keys.delete(event.code));
-  function turn(x, y) {
-    const sensitivity = THREE.MathUtils.lerp(0.0021, 0.00135, aimAmount);
+  function turn(x, y, isTouch = false) {
+    const lookSpeed = isTouch ? 0.0042 * controlSettings.look / 100 : 0.0021;
+    const adsSpeed = isTouch ? 0.0027 * controlSettings.ads / 100 : 0.00135;
+    const sensitivity = THREE.MathUtils.lerp(lookSpeed, adsSpeed, aimAmount);
     lookYaw -= x * sensitivity;
     lookPitch = THREE.MathUtils.clamp(lookPitch - y * sensitivity, -1.48, 1.48);
     applyCameraPose();

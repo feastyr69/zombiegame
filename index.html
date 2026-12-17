@@ -39,7 +39,7 @@
     </main>
     <div id="touch-controls" hidden>
       <div class="touch-look" aria-hidden="true"></div>
-      <div class="touch-stick" aria-hidden="true"><div></div></div>
+      <div class="touch-move" aria-hidden="true"><div class="touch-stick"><div></div></div></div>
       <button type="button" data-action="pause" aria-label="Pause" class="touch-pause">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg>
         </button>
@@ -69,12 +69,23 @@
     </div>
     <div id="rotate-device" role="status" hidden>Rotate your device to landscape to play.</div>
     <main id="menu" hidden>
-      <div class="panel">
-        <p class="location">ABANDONED CITY</p>
+      <div class="menu-content">
         <h1 id="title">Rooftop Survival</h1>
         <p id="message" role="status">Listen for movement above the street.</p>
         <progress id="survival-progress" max="100" value="0" aria-label="Loading Survival assets" hidden></progress>
-        <p id="touch-help" hidden>Use the left stick to move. Drag the right side to look.</p>
+        <nav class="menu-actions" aria-label="Game menu">
+        <button id="start" disabled>Start Survival</button>
+        <button id="practice" class="secondary" disabled>Practice Range</button>
+        <button id="touch-reset" class="secondary" hidden>Reset Range</button>
+        <button id="leave" class="secondary" hidden>Main menu</button>
+        <button id="controls-open" class="secondary">Controls</button>
+        <button id="graphics" class="secondary">Graphics</button>
+        </nav>
+      </div>
+    </main>
+    <dialog id="controls-dialog" class="panel" aria-labelledby="controls-title">
+      <h2 id="controls-title">Controls</h2>
+        <p id="touch-help" hidden>Move with your left thumb. Drag on the right to look. Tap Aim to toggle the sights.</p>
         <dl class="controls">
           <div><dt>Move</dt><dd><kbd>W A S D</kbd></dd></div>
           <div><dt>Look</dt><dd>Mouse</dd></div>
@@ -88,13 +99,26 @@
           <div><dt>Reset range</dt><dd><kbd>T</kbd></dd></div>
           <div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div>
         </dl>
-        <button id="start" disabled>Start Survival</button>
-        <button id="practice" class="secondary" disabled>Practice Range</button>
-        <button id="touch-reset" class="secondary" hidden>Reset Range</button>
-        <button id="leave" class="secondary" hidden>Main menu</button>
-        <button id="graphics" class="secondary">Graphics</button>
-      </div>
-    </main>
+      <fieldset>
+        <legend>Touch controls</legend>
+        <div class="control-preview" aria-hidden="true"><span>◎</span><span>⊕</span></div>
+        <label class="control-setting"><span>Look sensitivity <output></output></span>
+          <input type="range" data-control-setting="look" min="25" max="200" step="5">
+        </label>
+        <label class="control-setting"><span>ADS sensitivity <output></output></span>
+          <input type="range" data-control-setting="ads" min="25" max="200" step="5">
+        </label>
+        <label class="control-setting"><span>HUD opacity <output></output></span>
+          <input type="range" data-control-setting="opacity" min="30" max="100" step="5">
+        </label>
+        <label class="control-setting"><span>Control size <output></output></span>
+          <input type="range" data-control-setting="size" min="80" max="120" step="5">
+        </label>
+        <label class="control-setting">Hit vibration <input type="checkbox" data-control-setting="vibration"></label>
+        <button type="button" class="secondary" data-reset-controls>Reset to defaults</button>
+      </fieldset>
+      <form method="dialog"><button class="secondary">Done</button></form>
+    </dialog>
     <dialog id="graphics-dialog" class="panel" aria-labelledby="graphics-title">
       <h2 id="graphics-title">Graphics</h2>
       <label class="graphics-setting" for="graphics-preset">Quality
