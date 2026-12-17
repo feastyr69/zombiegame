@@ -19,7 +19,7 @@ const sprintBlend = 0.12;
 const viewLayer = 1;
 
 const elements = Object.fromEntries(
-  ['viewport', 'menu', 'title', 'message', 'start', 'hud', 'weapon', 'magazine', 'reserve',
+  ['viewport', 'loader', 'loader-message', 'loader-retry', 'menu', 'title', 'message', 'start', 'hud', 'weapon', 'magazine', 'reserve',
     'action', 'hits', 'reticle', 'stamina', 'stamina-status', 'stamina-panel', 'practice', 'leave',
     'hud-status', 'range-status', 'range-controls', 'wave-status', 'target-score', 'health-panel', 'ammo-panel',
     'health-value', 'health', 'damage', 'graphics', 'graphics-dialog', 'graphics-preset',
@@ -69,25 +69,7 @@ function startRange(renderer) {
   const loadWeapons = createWeaponLoader(viewCamera, Math.min(anisotropy, 16));
   const muzzleFlash = createMuzzleFlash(scene, viewLayer);
   const frameEffects = createFrameEffects(renderer);
-  let editingLighting = false;
-  const daylight = createDaylight(renderer, scene, camera, viewLayer, closeLighting, frameEffects.hdrAvailable);
-
-  function closeLighting() {
-    editingLighting = false;
-    daylight.gui.hide();
-    elements.menu.hidden = false;
-    elements.lighting.focus();
-  }
-
-  elements.lighting.addEventListener('click', () => {
-    editingLighting = true;
-    elements.menu.hidden = true;
-    daylight.gui.show();
-    daylight.gui.domElement.querySelector('.title').focus();
-  });
-  window.addEventListener('keydown', event => {
-    if (editingLighting && event.code === 'Escape') closeLighting();
-  }, true);
+  const daylight = createDaylight(renderer, scene, camera, viewLayer, () => {}, frameEffects.hdrAvailable);
 
   renderer.setClearColor(0x151515);
   renderer.autoClear = false;
@@ -445,7 +427,7 @@ function startRange(renderer) {
       renderer.shadowMap.needsUpdate = true;
     }
     elements.hud.hidden = true;
-    elements.menu.hidden = editingLighting;
+    elements.menu.hidden = false;
     if (gameOver) {
       elements.title.textContent = 'Overrun';
       elements.message.textContent = `Reached wave ${survival.wave} · ${survival.kills} infected cleared`;
@@ -573,16 +555,18 @@ function startRange(renderer) {
 
   async function load() {
     loadingFailed = false;
+    elements.menu.hidden = true;
+    elements.loader.hidden = false;
+    elements['loader-message'].textContent = 'Preparing the city…';
+    elements['loader-retry'].hidden = true;
     elements.start.disabled = true;
     elements.practice.disabled = true;
-    elements.message.textContent = 'Loading the city, rifle, and pistol…';
     const results = await Promise.allSettled([
       city ?? loadCity(scene, cityAnisotropy).then(loaded => {
         city = loaded;
         daylight.setCity(city);
         city.targets.setVisible(false);
         muzzleFlash.setCollision(city.practiceCollision);
-        elements.lighting.disabled = false;
         placePlayer(city.practiceCollision);
       }),
       weapons ?? loadWeapons().then(loaded => {
@@ -594,15 +578,17 @@ function startRange(renderer) {
     const errors = results.filter(result => result.status === 'rejected');
     if (errors.length) {
       loadingFailed = true;
-      elements.message.textContent = errors.map(result => result.reason.message).join(' ');
-      elements.start.textContent = 'Retry loading';
-      elements.start.disabled = false;
+      elements['loader-message'].textContent = errors.map(result => result.reason.message).join(' ');
+      elements['loader-retry'].hidden = false;
     } else {
       baseReady = true;
+      elements.loader.hidden = true;
       showMainMenu();
       void preloadSurvival();
     }
   }
+
+  elements['loader-retry'].addEventListener('click', () => void load());
 
   function showMainMenu() {
     elements.title.textContent = 'Rooftop Survival';
@@ -612,7 +598,7 @@ function startRange(renderer) {
     elements.practice.hidden = false;
     elements.practice.disabled = !baseReady;
     elements.leave.hidden = true;
-    elements.menu.hidden = editingLighting;
+    elements.menu.hidden = false;
   }
 
   function preloadSurvival() {

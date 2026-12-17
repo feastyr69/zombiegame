@@ -28,11 +28,19 @@
       </div>
       <div id="ammo-panel" class="ammo"><div id="weapon"></div><strong id="magazine"></strong><span id="reserve"></span><div id="action"></div></div>
     </div>
-    <main id="menu">
+    <main id="loader" role="status" aria-live="polite">
+      <div class="loader-card">
+        <p class="location">ABANDONED CITY</p>
+        <div class="loader-mark" aria-hidden="true"></div>
+        <p id="loader-message">Preparing the city…</p>
+        <button id="loader-retry" class="secondary" hidden>Retry loading</button>
+      </div>
+    </main>
+    <main id="menu" hidden>
       <div class="panel">
         <p class="location">ABANDONED CITY</p>
         <h1 id="title">Rooftop Survival</h1>
-        <p id="message" role="status">Loading the city, rifle, and pistol…</p>
+        <p id="message" role="status">Listen for movement above the street.</p>
         <dl class="controls">
           <div><dt>Move</dt><dd><kbd>W A S D</kbd></dd></div>
           <div><dt>Look</dt><dd>Mouse</dd></div>

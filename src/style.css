@@ -4,6 +4,13 @@ body { margin: 0; overflow: hidden; }
 [hidden] { display: none !important; }
 canvas { display: block; }
 #menu { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; overflow: auto; background: linear-gradient(115deg, #071115d9, #101b1ea0); }
+#loader { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at center, #18282b 0%, #11181a 62%, #0b1113 100%); }
+.loader-card { width: min(100%, 320px); text-align: center; }
+.loader-card .location { margin-bottom: 30px; }
+#loader-message { min-height: 1.5em; margin: 20px 0 0; color: #b0c6c4; font: 12px ui-monospace, monospace; letter-spacing: .08em; }
+.loader-mark { width: 34px; height: 34px; margin: 0 auto; border: 2px solid #365052; border-top-color: #ffb658; border-radius: 50%; animation: loader-spin .9s linear infinite; }
+@keyframes loader-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .loader-mark { animation-duration: 2.5s; } }
 .panel { width: min(100%, 510px); padding: clamp(22px, 5vw, 40px); border: 1px solid #547071; border-top: 3px solid #ffb658; background: #101b20f5; box-shadow: 0 18px 75px #0007; }
 .location, #hud span, .stamina-label label { letter-spacing: .14em; font: 600 11px ui-monospace, monospace; color: #b0c6c4; }
 .location { margin: 0; color: #ffb658; }
