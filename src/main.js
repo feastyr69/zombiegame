@@ -19,7 +19,7 @@ const sprintBlend = 0.12;
 const viewLayer = 1;
 
 const elements = Object.fromEntries(
-  ['viewport', 'loader', 'loader-message', 'loader-retry', 'menu', 'title', 'message', 'start', 'hud', 'weapon', 'magazine', 'reserve',
+  ['viewport', 'loader', 'loader-message', 'loader-progress', 'loader-retry', 'survival-progress', 'menu', 'title', 'message', 'start', 'hud', 'weapon', 'magazine', 'reserve',
     'action', 'hits', 'reticle', 'stamina', 'stamina-status', 'stamina-panel', 'practice', 'leave',
     'hud-status', 'range-status', 'range-controls', 'wave-status', 'target-score', 'health-panel', 'ammo-panel',
     'health-value', 'health', 'damage', 'graphics', 'graphics-dialog', 'graphics-preset',
@@ -558,30 +558,35 @@ function startRange(renderer) {
     elements.menu.hidden = true;
     elements.loader.hidden = false;
     elements['loader-message'].textContent = 'Preparing the city…';
+    elements['loader-progress'].value = 0;
     elements['loader-retry'].hidden = true;
     elements.start.disabled = true;
     elements.practice.disabled = true;
+    let completed = 0;
+    const step = promise => Promise.resolve(promise).finally(() => { elements['loader-progress'].value = (++completed / 3) * 100; });
     const results = await Promise.allSettled([
-      city ?? loadCity(scene, cityAnisotropy).then(loaded => {
+      step(city ?? loadCity(scene, cityAnisotropy).then(loaded => {
         city = loaded;
         daylight.setCity(city);
         city.targets.setVisible(false);
         muzzleFlash.setCollision(city.practiceCollision);
         placePlayer(city.practiceCollision);
-      }),
-      weapons ?? loadWeapons().then(loaded => {
+      })),
+      step(weapons ?? loadWeapons().then(loaded => {
         weapons = loaded;
         daylight.setWeapons(weapons);
-      }),
-      muzzleFlash.load,
+      })),
+      step(muzzleFlash.load),
     ]);
     const errors = results.filter(result => result.status === 'rejected');
     if (errors.length) {
       loadingFailed = true;
+      elements['loader-progress'].hidden = true;
       elements['loader-message'].textContent = errors.map(result => result.reason.message).join(' ');
       elements['loader-retry'].hidden = false;
     } else {
       baseReady = true;
+      elements['loader-progress'].value = 100;
       elements.loader.hidden = true;
       showMainMenu();
       void preloadSurvival();
@@ -595,6 +600,7 @@ function startRange(renderer) {
     elements.start.disabled = !baseReady || (!survival && !survivalError);
     elements.start.textContent = survivalError ? 'Retry Survival loading' : survival ? 'Start Survival' : 'Loading Survival…';
     elements.message.textContent = survivalError ?? (survival ? 'Listen for movement above the street.' : 'Loading the infected. Practice Range is ready.');
+    elements['survival-progress'].hidden = !survivalLoad;
     elements.practice.hidden = false;
     elements.practice.disabled = !baseReady;
     elements.leave.hidden = true;
@@ -604,12 +610,17 @@ function startRange(renderer) {
   function preloadSurvival() {
     if (survivalLoad || survival) return survivalLoad;
     survivalError = undefined;
+    elements['survival-progress'].hidden = false;
+    elements['survival-progress'].value = 0;
+    elements.message.textContent = 'Loading Survival assets…';
     survivalLoad = import('./survival.js').then(({ loadSurvival }) =>
-      loadSurvival({ scene, city, audio, anisotropy: cityAnisotropy, prepareActor: daylight.prepareActor }))
-      .then(loaded => { survival = loaded; })
+      loadSurvival({ scene, city, audio, anisotropy: cityAnisotropy, prepareActor: daylight.prepareActor,
+        onProgress: (loaded, total) => { elements['survival-progress'].value = loaded / total * 100; } }))
+      .then(loaded => { survival = loaded; elements['survival-progress'].value = 100; })
       .catch(error => { survivalError = error.message; })
       .finally(() => {
         survivalLoad = undefined;
+        elements['survival-progress'].hidden = true;
         if (!started) showMainMenu();
       });
     if (!started) showMainMenu();

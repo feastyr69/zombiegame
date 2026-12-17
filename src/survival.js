@@ -44,11 +44,11 @@ const zones = [
 
 const flatDistance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export async function loadSurvival({ scene, city, audio, anisotropy, prepareActor }) {
+export async function loadSurvival({ scene, city, audio, anisotropy, prepareActor, onProgress }) {
   for (const cue of new Set([...parasiteGroans, ...parasiteHurts, impact, headshotImpact, ...parasiteHeadshots, landing])) {
     audio.queue(cue);
   }
-  const assets = await loadZombieAssets(anisotropy, prepareActor);
+  const assets = await loadZombieAssets(anisotropy, prepareActor, onProgress);
   return createSurvival(scene, city, createZombieNavigation(city), assets, audio);
 }
 

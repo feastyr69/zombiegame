@@ -33,6 +33,7 @@
         <p class="location">ABANDONED CITY</p>
         <div class="loader-mark" aria-hidden="true"></div>
         <p id="loader-message">Preparing the city…</p>
+        <progress id="loader-progress" max="100" value="0" aria-label="Loading game assets"></progress>
         <button id="loader-retry" class="secondary" hidden>Retry loading</button>
       </div>
     </main>
@@ -41,6 +42,7 @@
         <p class="location">ABANDONED CITY</p>
         <h1 id="title">Rooftop Survival</h1>
         <p id="message" role="status">Listen for movement above the street.</p>
+        <progress id="survival-progress" max="100" value="0" aria-label="Loading Survival assets" hidden></progress>
         <dl class="controls">
           <div><dt>Move</dt><dd><kbd>W A S D</kbd></dd></div>
           <div><dt>Look</dt><dd>Mouse</dd></div>

@@ -176,16 +176,20 @@ function prepareModel(model, height, anisotropy) {
   return primaryBones(model, true);
 }
 
-export async function loadZombieAssets(anisotropy, prepareActor) {
+export async function loadZombieAssets(anisotropy, prepareActor, onProgress = () => {}) {
   const loader = new FBXLoader();
+  const sourceUrls = [...new Set(Object.values(actions).map(action => action.url))];
+  const total = sourceUrls.length + Object.keys(models).length;
+  let completed = 0;
   const load = async (url, name) => {
     try {
-      return await loader.loadAsync(url);
+      const result = await loader.loadAsync(url);
+      onProgress(++completed, total);
+      return result;
     } catch (cause) {
       throw new Error('Could not load zombie asset ' + name + '.', { cause });
     }
   };
-  const sourceUrls = [...new Set(Object.values(actions).map(action => action.url))];
   const [sources, templates] = await Promise.all([
     Promise.all(sourceUrls.map(async url => [url, sourceSamples(await load(url, url.split('/').at(-1)))])),
     Promise.all(Object.entries(models).map(async ([name, spec]) => [name, await load(spec.url, name)])),
