@@ -19,7 +19,7 @@ const sprintBlend = 0.12;
 const viewLayer = 1;
 
 const elements = Object.fromEntries(
-  ['viewport', 'menu', 'title', 'message', 'start', 'lighting', 'hud', 'weapon', 'magazine', 'reserve',
+  ['viewport', 'menu', 'title', 'message', 'start', 'hud', 'weapon', 'magazine', 'reserve',
     'action', 'hits', 'reticle', 'stamina', 'stamina-status', 'stamina-panel', 'practice', 'leave',
     'hud-status', 'range-status', 'range-controls', 'wave-status', 'target-score', 'health-panel', 'ammo-panel',
     'health-value', 'health', 'damage', 'graphics', 'graphics-dialog', 'graphics-preset',
