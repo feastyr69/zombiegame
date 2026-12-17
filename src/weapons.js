@@ -54,6 +54,7 @@ function prepareModel(scene, config, anisotropy) {
     scene.getObjectByName(config.helper).visible = false;
   }
   const reflectiveMaterials = new Set();
+  const environmentMaterials = new Set();
   const prepared = new Set();
   scene.traverse(node => {
     if (!node.isMesh) return;
@@ -62,13 +63,15 @@ function prepareModel(scene, config, anisotropy) {
     const { material } = node;
     if (prepared.has(material)) return;
     prepared.add(material);
+    environmentMaterials.add(material);
+    material.envMapIntensity = material.name === config.finish.name ? 1.65 : 0.45;
     for (const texture of [material.map, material.normalMap, material.roughnessMap]) {
       if (texture) texture.anisotropy = anisotropy;
     }
     if (material.name === config.finish.name) {
       material.metalness = config.finish.metalness;
       material.roughness = 1;
-      material.envMapIntensity = 1.05;
+      material.envMapIntensity = 1.65;
       const [min, max] = config.finish.roughness;
       material.onBeforeCompile = shader => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
@@ -84,7 +87,7 @@ function prepareModel(scene, config, anisotropy) {
       reflectiveMaterials.add(material);
     }
   });
-  return reflectiveMaterials;
+  return { reflectiveMaterials, environmentMaterials };
 }
 
 function viewPose({ position, pitch, yaw, roll = 0 }) {
@@ -99,7 +102,8 @@ class Weapon {
     this.config = config;
     this.resetAmmo();
     this.mount = new THREE.Group();
-    this.reflectiveMaterials = prepareModel(scene, config, anisotropy);
+    ({ reflectiveMaterials: this.reflectiveMaterials, environmentMaterials: this.environmentMaterials } =
+      prepareModel(scene, config, anisotropy));
     const facing = new THREE.Group();
     // Pivot around the authored eye height so camera offsets never move the rig
     // relative to the weapon or change how its animations are applied.

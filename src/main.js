@@ -101,8 +101,14 @@ function startRange(renderer) {
   let quality;
   let reducedMotion = false;
   let nextSunShadowUpdate = 0;
+  let pixelRatio = 0;
+  let renderWidth = 0;
+  let renderHeight = 0;
   const updatePixelRatio = () => {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality.pixelRatioCap) * quality.scales[scaleIndex]);
+    const nextRatio = Math.min(window.devicePixelRatio || 1, quality.pixelRatioCap) * quality.scales[scaleIndex];
+    if (nextRatio === pixelRatio) return;
+    pixelRatio = nextRatio;
+    renderer.setPixelRatio(pixelRatio);
   };
   const resize = () => {
     scaleIndex = 0;
@@ -110,7 +116,11 @@ function startRange(renderer) {
     updatePixelRatio();
     const width = Math.max(1, window.innerWidth);
     const height = Math.max(1, window.innerHeight);
-    renderer.setSize(width, height);
+    if (width !== renderWidth || height !== renderHeight) {
+      renderWidth = width;
+      renderHeight = height;
+      renderer.setSize(width, height);
+    }
     for (const lens of [camera, viewCamera]) {
       lens.aspect = width / height;
       lens.updateProjectionMatrix();
@@ -157,8 +167,6 @@ function startRange(renderer) {
   let baseFov = worldFov.ready;
   let lookYaw = 0;
   let lookPitch = 0;
-  let hitTime = 0;
-  let headshotMarker = false;
   let hudWave = 0;
   let waveCue = 0;
   let ammoCue = 0;
@@ -200,8 +208,6 @@ function startRange(renderer) {
     elements.hits.textContent = `${city.targets.score} / ${city.targets.targetCount}`;
     elements.action.textContent = phase === 'reload' ? 'Reloading…' :
       weapon.ammo === 0 ? (weapon.reserve ? 'R  Reload' : mode === 'survival' ? 'Out of ammo' : 'T  Refill ammo') : '';
-    elements.reticle.classList.toggle('hit', hitTime > 0);
-    elements.reticle.classList.toggle('headshot', hitTime > 0 && headshotMarker);
     if (mode === 'survival' && showAmmo) {
       ammoCue = 2;
       elements['ammo-panel'].hidden = false;
@@ -292,12 +298,9 @@ function startRange(renderer) {
     phase = 'shoot';
     weapon.ammo--;
     audio.play(weapon.config.name, 'fire');
-    const hit = mode === 'survival' ? survival.fire(camera, weapon.config.automatic ? 34 : 25) : city.targets.fire(camera);
-    if (hit) {
-      headshotMarker = hit === 'head';
-      hitTime = headshotMarker ? 0.22 : 0.16;
-    }
-    feel.fire(weapon.config.recoil, mode === 'survival' ? vitals.stress : 0);
+    if (mode === 'survival') survival.fire(camera, weapon.config.automatic ? 34 : 25);
+    else city.targets.fire(camera);
+    feel.fire(weapon.config.recoil, mode === 'survival' ? vitals.stress : 0, aimAmount);
     weapon.play('Shoot', { duration: weapon.config.interval, blend, done: idle });
     muzzleFlash.fire(weapon);
     updateHUD(true);
@@ -309,8 +312,6 @@ function startRange(renderer) {
     for (const weapon of weapons) weapon.resetAmmo();
     feel.refillStamina();
     updateStaminaHUD();
-    hitTime = 0;
-    headshotMarker = false;
     updateHUD();
   }
 
@@ -412,13 +413,6 @@ function startRange(renderer) {
     weapon.place(aimAmount, feel.kick.value);
     weapon.update(dt);
     if (firing && current().config.automatic) fire();
-    if (hitTime > 0) {
-      hitTime -= dt;
-      if (hitTime <= 0) {
-        headshotMarker = false;
-        elements.reticle.classList.remove('hit', 'headshot');
-      }
-    }
   }
 
   function clearInput() {
@@ -433,9 +427,7 @@ function startRange(renderer) {
     feel.clearMotion();
     frameEffects.resetMotion();
     waveCue = ammoCue = healthCue = 0;
-    damageFlash = hitTime = 0;
-    headshotMarker = false;
-    elements.reticle.classList.remove('hit', 'headshot');
+    damageFlash = 0;
     lastTime = undefined;
   }
 

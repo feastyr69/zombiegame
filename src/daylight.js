@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { createCityAtmosphere } from './city-atmosphere.js';
+
+const environmentUrl = new URL('../models/dikhololo_night_4k.hdr', import.meta.url).href;
 
 function makeSky(sunDirection, horizon) {
   const geometry = new THREE.SphereGeometry(1, 32, 16);
@@ -125,30 +128,17 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
 
   const sunDirection = new THREE.Vector3();
   const sky = makeSky(sunDirection, horizon);
-  const skyScene = new THREE.Scene();
-  skyScene.add(sky.clone());
-  // Broad sources give the satin metal a soft highlight with shape at close range.
-  for (const [position, size, color, intensity] of [
-    [[-2, 3, -3], [3, 1.4], 0xffebd6, 1.8],
-    [[3, 1, 2], [1.5, 3], 0xb6cee7, 1.25],
-  ]) {
-    const card = new THREE.Mesh(new THREE.PlaneGeometry(...size), new THREE.MeshBasicMaterial({
-      color: new THREE.Color(color).multiplyScalar(intensity),
-    }));
-    card.position.fromArray(position);
-    card.lookAt(0, 0, 0);
-    skyScene.add(card);
-  }
   scene.add(sky, sun, sun.target, hemisphere);
 
-  const pmrem = hdrAvailable ? new THREE.PMREMGenerator(renderer) : null;
+  const pmrem = new THREE.PMREMGenerator(renderer);
   const reflectiveMaterials = new Set();
+  const environmentMaterials = new Set();
   const casters = [];
   let receivers;
   let lightDistance = 100;
   let cityMaterials = [];
   let environment;
-  let refreshEnvironment = true;
+  let environmentReady = false;
 
   function updateSun() {
     const elevation = THREE.MathUtils.degToRad(settings.sunElevation);
@@ -164,10 +154,9 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
 
   const gui = new GUI({ title: 'Lighting', width: 272 });
   gui.hide();
-  const refreshSky = () => { refreshEnvironment = true; };
   const refreshShadow = () => { renderer.shadowMap.needsUpdate = true; };
-  gui.add(settings, 'sunElevation', 5, 75, 0.1).name('Sun elevation').onChange(updateSun).onFinishChange(refreshSky);
-  gui.add(settings, 'sunAzimuth', 0, 360, 0.1).name('Sun azimuth').onChange(updateSun).onFinishChange(refreshSky);
+  gui.add(settings, 'sunElevation', 5, 75, 0.1).name('Sun elevation').onChange(updateSun);
+  gui.add(settings, 'sunAzimuth', 0, 360, 0.1).name('Sun azimuth').onChange(updateSun);
   gui.add(settings, 'sunIntensity', 0, 8, 0.01).name('Sun intensity').onChange(value => { sun.intensity = value; });
   gui.add(settings, 'hemisphereIntensity', 0, 1.5, 0.01).name('Hemisphere intensity')
     .onChange(value => { hemisphere.intensity = value; });
@@ -188,6 +177,21 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
     for (const material of cityMaterials) material.lightMapIntensity = value;
   });
   gui.add({ done: closeControls }, 'done').name('Done');
+
+  new RGBELoader().loadAsync(environmentUrl).then(hdr => {
+    const next = pmrem.fromEquirectangular(hdr);
+    hdr.dispose();
+    environment?.dispose();
+    environment = next;
+    scene.environment = environment.texture;
+    environmentReady = true;
+    for (const material of environmentMaterials) {
+      material.envMap = environment.texture;
+      material.needsUpdate = true;
+    }
+  }).catch(error => {
+    console.warn('Could not load the HDR environment map.', error);
+  });
 
   return {
     gui,
@@ -223,6 +227,11 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
     renderAtmosphere: atmosphere.render,
     setWeapons(weapons) {
       for (const weapon of weapons) {
+        for (const material of weapon.environmentMaterials) {
+          environmentMaterials.add(material);
+          material.envMap = environment?.texture ?? null;
+          material.needsUpdate = true;
+        }
         for (const material of weapon.reflectiveMaterials) {
           reflectiveMaterials.add(material);
           material.envMap = environment?.texture ?? null;
@@ -231,15 +240,7 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
       }
     },
     updateEnvironment() {
-      if (!pmrem || !refreshEnvironment) return;
-      refreshEnvironment = false;
-      const next = pmrem.fromScene(skyScene, 0, 0.1, 50, { size: 128 });
-      for (const material of reflectiveMaterials) {
-        material.envMap = next.texture;
-        material.needsUpdate = true;
-      }
-      environment?.dispose();
-      environment = next;
+      if (!environmentReady) return;
     },
   };
 }

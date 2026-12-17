@@ -32,6 +32,7 @@ export class PlayerFeel {
     this.pitch = new RecoilSpring(16);
     this.yaw = new RecoilSpring(20);
     this.kick = new RecoilSpring(23);
+    this.aimClimb = 0;
     this.refillStamina();
     this.clearMotion();
   }
@@ -53,12 +54,14 @@ export class PlayerFeel {
     this.pitch.clear();
     this.yaw.clear();
     this.kick.clear();
+    this.aimClimb = 0;
   }
 
-  fire({ pitch, yaw, kick }, stress = 0) {
-    const kickScale = 1 + 0.30 * stress;
+  fire({ pitch, yaw, kick }, stress = 0, aim = 0) {
+    const kickScale = (1 + 0.30 * stress) * (1 + 0.65 * aim);
     this.pitch.impulse += MathUtils.degToRad(pitch) * kickScale;
-    this.yaw.impulse += MathUtils.degToRad(yaw * this.shotSide) * (1 + 0.40 * stress);
+    if (aim > 0) this.aimClimb = Math.min(MathUtils.degToRad(22), this.aimClimb + MathUtils.degToRad(2.2) * aim);
+    this.yaw.impulse += MathUtils.degToRad(yaw * this.shotSide) * (1 + 0.40 * stress) * (1 + 0.25 * aim);
     this.kick.impulse += kick * kickScale;
     this.shotSide *= -1;
   }
@@ -100,6 +103,7 @@ export class PlayerFeel {
     this.pitch.update(dt);
     this.yaw.update(dt);
     this.kick.update(dt);
+    this.aimClimb *= Math.exp(-0.65 * dt);
     return running && !this.exhausted;
   }
 
@@ -110,7 +114,7 @@ export class PlayerFeel {
     const sway = stride * amplitude * MathUtils.lerp(0.012, 0.036, this.runBlend);
     const roll = stride * amplitude * MathUtils.lerp(0.008, 0.035, this.runBlend);
     const bob = step * amplitude * MathUtils.lerp(0.013, 0.033, this.runBlend);
-    const climb = Math.min(this.pitch.value, MathUtils.degToRad(5));
+    const climb = Math.min(this.pitch.value, MathUtils.degToRad(5)) + this.aimClimb;
     const landing = this.landing * (reducedMotion ? 0.32 : 1);
     camera.position.set(eye.x + Math.cos(yaw) * sway, eye.y + bob + landing, eye.z - Math.sin(yaw) * sway);
     camera.rotation.set(
