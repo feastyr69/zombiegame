@@ -12,7 +12,7 @@ const configs = [
     aim: { position: [-0.0465, 0.00308, 0.012], pitch: -0.00047, yaw: 0 },
     sprint: { position: [0.12, -0.16, -0.195], pitch: -0.17, yaw: 0.22, roll: 0.11 },
     rifleMeshes: ['Object_130', 'Object_132'],
-    finish: { name: 'weapon_rif_m4a4', roughness: [0.42, 0.83], metalness: 0.23 },
+    finish: { name: 'weapon_rif_m4a4', roughness: [0.25, 0.83], metalness: 0.77 },
     muzzle: { bone: 'Base_078', position: [-0.0661, 0.2716, -0.4863], forward: [-0.131, 0.421, -0.898], flashScale: 0.095 },
   },
   {
@@ -22,7 +22,7 @@ const configs = [
     hip: { position: [0.098, -0.038, 0.045], pitch: 0.0349, yaw: 0.0662 },
     aim: { position: [-0.00038, 0.00045, 0.115], pitch: -0.00352, yaw: 0.00563, roll: -0.34 },
     helper: 'Shapes_101',
-    finish: { name: 'None.001', roughness: [0.36, 0.83], metalness: 0.25 },
+    finish: { name: 'None.001', roughness: [0.24, 0.84], metalness: 0.79 },
     muzzle: { bone: 'Base_77', position: [-0.0066, 0.1031, -0.1233], forward: [-0.136, 0.418, -0.898], flashScale: 0.062 },
   },
 ];
@@ -68,12 +68,16 @@ function prepareModel(scene, config, anisotropy) {
     if (material.name === config.finish.name) {
       material.metalness = config.finish.metalness;
       material.roughness = 1;
-      material.envMapIntensity = 0.85;
+      material.envMapIntensity = 1.05;
       const [min, max] = config.finish.roughness;
       material.onBeforeCompile = shader => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
           #include <roughnessmap_fragment>
           roughnessFactor = mix(${min}, ${max}, roughnessFactor);
+        `).replace('#include <metalnessmap_fragment>', `
+          #include <metalnessmap_fragment>
+          // The packed metal channel is flat. The authored roughness separates smooth steel from matte areas.
+          metalnessFactor *= 1.0 - 0.86 * smoothstep(0.31, 0.63, roughnessFactor);
         `);
       };
       material.customProgramCacheKey = () => `weapon-roughness-${min}-${max}`;
@@ -208,6 +212,35 @@ class Weapon {
 
 export function createWeaponLoader(camera, anisotropy) {
   const loader = new GLTFLoader();
+  loader.register(parser => ({
+    name: 'RooftopSurvivalRifleNormal',
+    loadTexture(index) {
+      const rifle = parser.json.materials?.find(material => material.name === configs[0].finish.name);
+      if (index !== rifle?.normalTexture?.index || typeof createImageBitmap !== 'function') return null;
+      const image = parser.json.images[parser.json.textures[index].source];
+      if (image.bufferView === undefined) return null;
+
+      // Decode this unusually large embedded image directly instead of fetching a temporary blob URL.
+      // Its fixed 4K square source exceeds the size needed by the first-person view.
+      return parser.getDependency('bufferView', image.bufferView)
+        .then(buffer => createImageBitmap(new Blob([buffer], { type: image.mimeType }), {
+          colorSpaceConversion: 'none',
+          premultiplyAlpha: 'none',
+          resizeWidth: 2048,
+          resizeHeight: 2048,
+          resizeQuality: 'high',
+        }))
+        .then(bitmap => {
+          const texture = new THREE.Texture(bitmap);
+          texture.flipY = false;
+          texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+          texture.needsUpdate = true;
+          parser.associations.set(texture, { textures: index });
+          return texture;
+        })
+        .catch(() => parser.loadTexture(index));
+    },
+  }));
   const weapons = [];
   return async function loadWeapons() {
     const results = await Promise.allSettled(configs.map(async (config, index) => {

@@ -18,7 +18,7 @@ button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
 button:disabled { opacity: .5; cursor: wait; }
 .secondary { margin-top: 8px; border: 1px solid #547071; background: transparent; color: #edf3ef; }
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 5px #000; }
-.status, .score, .hint, .ammo { position: absolute; margin: 22px; padding: 10px 14px; background: #0a141bdc; border-top: 1px solid #6c8b8d; }
+.status, .score, .hint, .ammo { position: absolute; margin: 22px; padding: 8px 12px; background: #080d12d9; border-top: 1px solid #80929e; }
 .status strong, .score strong { display: block; }
 .score, .ammo { right: 0; text-align: right; }
 .hint, .ammo { bottom: 0; }
@@ -37,3 +37,22 @@ button:disabled { opacity: .5; cursor: wait; }
 #reticle::before { width: 4px; height: 4px; background: white; box-shadow: 0 0 4px #000; opacity: calc(1 - var(--aim-amount, 0)); }
 #reticle.hit::after { width: 12px; height: 12px; border: 1px solid #ffb658; box-shadow: 0 0 4px #000; }
 #reticle.hit.headshot::after { width: 13px; height: 13px; border: 2px solid #ff525b; border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
+#hud[data-mode="survival"] { text-shadow: 0 1px 3px #000, 0 1px 8px #000; }
+#hud[data-mode="survival"] :is(.status, .hint, .ammo) {
+  margin: clamp(24px, 5vw, 64px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+#hud[data-mode="survival"] #reticle::before, #hud[data-mode="survival"] #weapon { display: none; }
+#hud[data-mode="survival"] #magazine { font-size: 21px; }
+#hud[data-mode="survival"] #wave-status { margin: 0; color: inherit; font-size: 13px; }
+#hud[data-mode="survival"] #action { margin-top: 3px; font-size: 12px; }
+#hud[data-mode="survival"] :is(#stamina, #health) { width: 80px; height: 3px; margin: 4px 0 7px; }
+#graphics-dialog { color: inherit; max-height: calc(100% - 40px); overflow: auto; }
+#graphics-dialog::backdrop { background: #04080bcc; }
+#graphics-title { margin: 0 0 18px; font-size: 26px; }
+.graphics-setting { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #2e4448; }
+.graphics-setting select { padding: 6px 10px; font: inherit; color: inherit; background: #18282f; border: 1px solid #668080; }
+.graphics-setting input { width: 18px; height: 18px; accent-color: #ffb658; }
+#graphics-description { min-height: 3em; margin: 0 0 12px; color: #b0c6c4; }

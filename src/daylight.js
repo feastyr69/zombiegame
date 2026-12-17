@@ -90,9 +90,9 @@ function fitShadow(sun, receivers, casters) {
   camera.updateProjectionMatrix();
 }
 
-export function createDaylight(renderer, scene, camera, viewLayer, closeControls) {
+export function createDaylight(renderer, scene, camera, viewLayer, closeControls, hdrAvailable) {
   const horizon = new THREE.Color(0x70828c);
-  const atmosphere = createCityAtmosphere(renderer, scene, camera, horizon);
+  const atmosphere = createCityAtmosphere(renderer, camera, horizon);
   const settings = {
     sunElevation: 45,
     sunAzimuth: 315,
@@ -101,7 +101,7 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
     shadowBias: -0.0004,
     shadowNormalBias: 0.025,
     fogDensity: atmosphere.fogDensity.value,
-    ambientOcclusion: atmosphere.occlusionStrength.value,
+    ambientOcclusion: 0.6,
     exposure: 0.5,
     lightMapIntensity: 0,
   };
@@ -111,11 +111,12 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(Math.min(2048, renderer.capabilities.maxTextureSize));
   sun.shadow.radius = 1;
+  sun.shadow.autoUpdate = false;
   sun.shadow.bias = settings.shadowBias;
   sun.shadow.normalBias = settings.shadowNormalBias;
   const hemisphere = new THREE.HemisphereLight(0xb6cee7, 0xa89c86, settings.hemisphereIntensity);
   hemisphere.layers.enable(viewLayer);
-  scene.environmentIntensity = 0;
+  atmosphere.setOcclusionStrength(settings.ambientOcclusion);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = settings.exposure;
   renderer.shadowMap.enabled = true;
@@ -140,7 +141,7 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
   }
   scene.add(sky, sun, sun.target, hemisphere);
 
-  const pmrem = renderer.extensions.has('EXT_color_buffer_float') ? new THREE.PMREMGenerator(renderer) : null;
+  const pmrem = hdrAvailable ? new THREE.PMREMGenerator(renderer) : null;
   const reflectiveMaterials = new Set();
   const casters = [];
   let receivers;
@@ -181,7 +182,7 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
   gui.add(settings, 'fogDensity', 0, 0.08, 0.001).name('Fog density')
     .onChange(value => { atmosphere.fogDensity.value = value; });
   gui.add(settings, 'ambientOcclusion', 0, 1, 0.01).name('Ambient occlusion')
-    .onChange(value => { atmosphere.occlusionStrength.value = value; });
+    .onChange(atmosphere.setOcclusionStrength);
   gui.add(settings, 'exposure', 0.1, 2.5, 0.01).name('Exposure').onChange(value => { renderer.toneMappingExposure = value; });
   gui.add(settings, 'lightMapIntensity', 0, 1.5, 0.01).name('Lightmap intensity').onChange(value => {
     for (const material of cityMaterials) material.lightMapIntensity = value;
@@ -190,9 +191,9 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
 
   return {
     gui,
-    setCity({ model, bounds, materials, spawn }) {
+    setCity({ model, root, bounds, materials, spawn }) {
       cityMaterials = materials;
-      atmosphere.setCity(spawn.y);
+      atmosphere.setCity(spawn.y, root);
       const modelBounds = new THREE.Box3().setFromObject(model);
       receivers = new THREE.Box3(
         new THREE.Vector3(bounds.left, modelBounds.min.y, bounds.back),
@@ -207,12 +208,24 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
       lightDistance = modelBounds.getSize(new THREE.Vector3()).length() + 10;
       updateSun();
     },
+    setQuality(quality) {
+      atmosphere.setQuality(quality.aoDivisor);
+      const size = Math.min(quality.shadowSize, renderer.capabilities.maxTextureSize);
+      if (sun.shadow.mapSize.x === size) return;
+      sun.shadow.mapSize.setScalar(size);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      refreshShadow();
+    },
+    prepareActor: atmosphere.prepareActor,
+    sunDirection,
+    markWorldShadow() { sun.shadow.needsUpdate = true; },
     renderAtmosphere: atmosphere.render,
     setWeapons(weapons) {
       for (const weapon of weapons) {
         for (const material of weapon.reflectiveMaterials) {
           reflectiveMaterials.add(material);
-          material.envMap = scene.environment;
+          material.envMap = environment?.texture ?? null;
           material.needsUpdate = true;
         }
       }
@@ -221,7 +234,6 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
       if (!pmrem || !refreshEnvironment) return;
       refreshEnvironment = false;
       const next = pmrem.fromScene(skyScene, 0, 0.1, 50, { size: 128 });
-      scene.environment = next.texture;
       for (const material of reflectiveMaterials) {
         material.envMap = next.texture;
         material.needsUpdate = true;

@@ -56,6 +56,7 @@ function createTargets(scene, surfaces, groundAt) {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(0, y, depth);
       mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData.practiceTarget = true;
       if (isTarget) mesh.userData.target = target;
       stand.add(mesh);
       surfaces.push(mesh);
@@ -187,7 +188,7 @@ export async function loadCity(scene, anisotropy = 1) {
   addStreetDetail(city, ground, walls, groundAt);
   scene.add(city);
   return {
-    targets, spawn, survivalSpawn, bounds, collision, practiceCollision, model, materials, groundAt,
+    targets, spawn, survivalSpawn, bounds, collision, practiceCollision, model, root: city, materials, groundAt,
     roofAt(x, z) { return overhead(x, z, walls)?.point; },
   };
 }

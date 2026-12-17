@@ -156,6 +156,11 @@ export function createWeaponAudio() {
   function listen(position, forward, up) {
     if (!context) return;
     const listener = context.listener;
+    if (!listener.positionX || !listener.forwardX || !listener.upX) {
+      listener.setPosition(position.x, position.y, position.z);
+      listener.setOrientation(forward.x, forward.y, forward.z, up.x, up.y, up.z);
+      return;
+    }
     for (const [prefix, vector] of [['position', position], ['forward', forward], ['up', up]]) {
       listener[prefix + 'X'].value = vector.x;
       listener[prefix + 'Y'].value = vector.y;
@@ -195,9 +200,13 @@ export function createWeaponAudio() {
     panner.distanceModel = 'inverse';
     panner.refDistance = 3.5;
     panner.rolloffFactor = 0.85;
-    panner.positionX.value = position.x;
-    panner.positionY.value = position.y;
-    panner.positionZ.value = position.z;
+    if (panner.positionX) {
+      panner.positionX.value = position.x;
+      panner.positionY.value = position.y;
+      panner.positionZ.value = position.z;
+    } else {
+      panner.setPosition(position.x, position.y, position.z);
+    }
     source.connect(filter).connect(gain).connect(panner).connect(mix);
     spatialSources.add(source);
     source.onended = () => {

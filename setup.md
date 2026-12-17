@@ -21,7 +21,7 @@ npm run dev
 
 Open the local URL printed by Vite and click **Start Survival** or **Practice Range** to capture the mouse. Press **Esc** to pause and release it. The start and pause menus show the controls. In Practice Range, press **T** while idle to reset targets and refill both weapons.
 
-Choose **Lighting** from either menu to adjust the daylight sun, shadows, fog, and exposure. The lightmap blend starts at zero.
+Choose **Graphics** from the main or pause menu to switch between Balanced and Performance or turn on Reduced Motion. Settings take effect immediately and are saved in the browser. Choose **Lighting** to adjust the current scene's sun, shadows, fog, and exposure.
 
 Use `npm run build` to bundle the city, weapons, infected, and audio into `dist/`. Use `npm run preview` to serve the build locally.
 

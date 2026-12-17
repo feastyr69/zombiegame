@@ -176,7 +176,7 @@ function prepareModel(model, height, anisotropy) {
   return primaryBones(model, true);
 }
 
-export async function loadZombieAssets(anisotropy) {
+export async function loadZombieAssets(anisotropy, prepareActor) {
   const loader = new FBXLoader();
   const load = async (url, name) => {
     try {
@@ -193,6 +193,7 @@ export async function loadZombieAssets(anisotropy) {
   const sampled = new Map(sources);
   const rigs = new Map(templates.map(([name, model]) => {
     const target = prepareModel(model, models[name].height, anisotropy);
+    prepareActor?.(model);
     const clips = Object.entries(actions).map(([key, recipe]) =>
       retarget(key, recipe, sampled.get(recipe.url), target));
     return [name, { model, clips }];

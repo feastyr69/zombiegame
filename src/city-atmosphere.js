@@ -21,7 +21,7 @@ function createPass(shader, defines, uniformValues) {
   });
 }
 
-export function createCityAtmosphere(renderer, scene, camera, horizon) {
+export function createCityAtmosphere(renderer, camera, horizon) {
   const depthScene = new THREE.Scene();
   const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
   const depthTarget = new THREE.WebGLRenderTarget(1, 1, { depthTexture });
@@ -31,7 +31,7 @@ export function createCityAtmosphere(renderer, scene, camera, horizon) {
   const screenSize = new THREE.Vector2();
   const resolution = new THREE.Vector2(1, 1);
   const cameraRange = new THREE.Vector2(camera.near, camera.far);
-  const gtao = createPass(GTAOShader, { SAMPLES: 12 }, {
+  const gtao = createPass(GTAOShader, { SAMPLES: 16 }, {
     tDepth: depthTexture, tNoise: noise, resolution,
     cameraNear: camera.near, cameraFar: camera.far,
     cameraProjectionMatrix: camera.projectionMatrix,
@@ -62,8 +62,22 @@ export function createCityAtmosphere(renderer, scene, camera, horizon) {
   const lastView = new THREE.Matrix4();
   const lastProjection = new THREE.Matrix4();
   let occlusionReady = false;
+  let divisor = 2;
+  let aoStrength = uniforms.cityOcclusionStrength.value;
+  const prepared = new WeakSet();
 
-  function addAtmosphere(material) {
+  function resizeDepth(width, height) {
+    // The city shader can bind this texture while its depth pass is disabled.
+    // Drop any standalone allocation before attaching it to the resized target.
+    depthTexture.dispose();
+    depthTexture.image.width = width;
+    depthTexture.image.height = height;
+    depthTarget.setSize(width, height);
+  }
+
+  function addAtmosphere(material, { occlusion = false } = {}) {
+    if (prepared.has(material)) return;
+    prepared.add(material);
     material.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = `varying vec3 cityWorldPosition;\n${shader.vertexShader}`.replace(
@@ -120,12 +134,12 @@ export function createCityAtmosphere(renderer, scene, camera, horizon) {
         }
 
         ${shader.fragmentShader}
-      `.replace('#include <aomap_fragment>', `
+      `.replace('#include <aomap_fragment>', occlusion ? `
         #include <aomap_fragment>
         if (cityOcclusionStrength > 0.0) {
           reflectedLight.indirectDiffuse *= mix(1.0, cityAmbientOcclusion(), cityOcclusionStrength);
         }
-      `).replace('#include <tonemapping_fragment>', `
+      ` : '#include <aomap_fragment>').replace('#include <tonemapping_fragment>', `
         float heightDensity = (cityFogLayer(cameraPosition.y) + cityFogLayer(cityWorldPosition.y)
           + 4.0 * cityFogLayer(mix(cameraPosition.y, cityWorldPosition.y, 0.5))) / 6.0;
         float fogDepth = cityFogDensity * heightDensity * distance(cameraPosition, cityWorldPosition);
@@ -133,23 +147,41 @@ export function createCityAtmosphere(renderer, scene, camera, horizon) {
         #include <tonemapping_fragment>
       `);
     };
+    material.customProgramCacheKey = () => `cityAtmosphere/${Number(occlusion)}`;
     material.needsUpdate = true;
   }
 
   return {
     fogDensity: uniforms.cityFogDensity,
-    occlusionStrength: uniforms.cityOcclusionStrength,
-    setCity(groundHeight) {
+    setOcclusionStrength(value) {
+      aoStrength = value;
+      uniforms.cityOcclusionStrength.value = divisor ? value : 0;
+    },
+    setQuality(aoDivisor) {
+      if (divisor === aoDivisor) return;
+      divisor = aoDivisor;
+      uniforms.cityOcclusionStrength.value = divisor ? aoStrength : 0;
+      uniforms.cityDepth.value = divisor ? depthTexture : null;
+      uniforms.cityOcclusion.value = divisor ? filteredOcclusion.texture : null;
+      occlusionReady = false;
+      if (!divisor) {
+        resizeDepth(1, 1);
+        rawOcclusion.setSize(1, 1);
+        filteredOcclusion.setSize(1, 1);
+        resolution.set(1, 1);
+      }
+    },
+    setCity(groundHeight, city) {
       uniforms.cityGroundHeight.value = groundHeight;
-      scene.updateMatrixWorld(true);
+      city.updateWorldMatrix(true, true);
       const depthMaterials = new Map();
-      const materials = new Set();
-      scene.traverse(object => {
+      city.traverse(object => {
         const { material } = object;
         if (!object.isMesh || !object.layers.test(camera.layers) || !material?.isMeshStandardMaterial) return;
-        materials.add(material);
+        const stationary = !object.userData.practiceTarget;
+        addAtmosphere(material, { occlusion: stationary });
         // Decals share the depth of the underlying street and walls.
-        if (material.polygonOffset) return;
+        if (material.polygonOffset || !stationary) return;
         if (!depthMaterials.has(material)) {
           depthMaterials.set(material, new THREE.MeshDepthMaterial({
             side: material.side,
@@ -165,20 +197,27 @@ export function createCityAtmosphere(renderer, scene, camera, horizon) {
         mesh.matrix.copy(object.matrixWorld);
         depthScene.add(mesh);
       });
-      for (const material of materials) addAtmosphere(material);
       occlusionReady = false;
+    },
+    prepareActor(root) {
+      root.traverse(object => {
+        if (!object.isSkinnedMesh) return;
+        for (const material of [].concat(object.material)) addAtmosphere(material);
+      });
     },
     render() {
       if (!depthScene.children.length || uniforms.cityOcclusionStrength.value === 0) return;
       renderer.getDrawingBufferSize(screenSize);
-      const width = Math.max(1, Math.ceil(screenSize.x / 2));
-      const height = Math.max(1, Math.ceil(screenSize.y / 2));
+      const width = Math.max(1, Math.ceil(screenSize.x / divisor));
+      const height = Math.max(1, Math.ceil(screenSize.y / divisor));
       const resized = resolution.x !== width || resolution.y !== height;
       if (occlusionReady && !resized && lastView.equals(camera.matrixWorld) &&
           lastProjection.equals(camera.projectionMatrix)) return;
       if (resized) {
         resolution.set(width, height);
-        for (const target of [depthTarget, rawOcclusion, filteredOcclusion]) target.setSize(width, height);
+        resizeDepth(width, height);
+        rawOcclusion.setSize(width, height);
+        filteredOcclusion.setSize(width, height);
       }
       const target = renderer.getRenderTarget();
       try {

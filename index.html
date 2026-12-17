@@ -8,9 +8,11 @@
   <body>
     <div id="viewport"></div>
     <div id="hud" hidden>
-      <div class="status"><span>ABANDONED CITY</span><strong id="mode-title">Survival</strong><div id="wave-status" hidden></div></div>
+      <div id="hud-status" class="status">
+        <div id="range-status"><span>ABANDONED CITY</span><strong>Practice range</strong></div>
+        <div id="wave-status"></div>
+      </div>
       <div id="target-score" class="score" hidden><span>HITS</span><strong id="hits">0 / 3</strong></div>
-      <div id="survival-score" class="score" hidden><span>INFECTED LEFT</span><strong id="remaining">0</strong></div>
       <div id="damage" aria-hidden="true"></div>
       <div id="reticle" aria-hidden="true"></div>
       <div class="hint">
@@ -18,11 +20,13 @@
           <div class="stamina-label"><label for="health">HEALTH</label><strong id="health-value">100</strong></div>
           <progress id="health" max="100" value="100"></progress>
         </div>
-        <div class="stamina-label"><label for="stamina">STAMINA</label><span id="stamina-status" hidden>EXHAUSTED</span></div>
-        <progress id="stamina" max="100" value="100"></progress>
-        <div><kbd>Esc</kbd> Controls <span id="reset-hint"><kbd>T</kbd> Reset</span></div>
+        <div id="stamina-panel">
+          <div class="stamina-label"><label for="stamina">STAMINA</label><span id="stamina-status" hidden>EXHAUSTED</span></div>
+          <progress id="stamina" max="100" value="100"></progress>
+        </div>
+        <div id="range-controls"><kbd>Esc</kbd> Controls <span id="reset-hint"><kbd>T</kbd> Reset</span></div>
       </div>
-      <div class="ammo"><div id="weapon"></div><strong id="magazine"></strong><span id="reserve"></span><div id="action"></div></div>
+      <div id="ammo-panel" class="ammo"><div id="weapon"></div><strong id="magazine"></strong><span id="reserve"></span><div id="action"></div></div>
     </div>
     <main id="menu">
       <div class="panel">
@@ -45,9 +49,24 @@
         <button id="start" disabled>Start Survival</button>
         <button id="practice" class="secondary" disabled>Practice Range</button>
         <button id="leave" class="secondary" hidden>Main menu</button>
+        <button id="graphics" class="secondary">Graphics</button>
         <button id="lighting" class="secondary" disabled>Lighting</button>
       </div>
     </main>
+    <dialog id="graphics-dialog" class="panel" aria-labelledby="graphics-title">
+      <h2 id="graphics-title">Graphics</h2>
+      <label class="graphics-setting" for="graphics-preset">Quality
+        <select id="graphics-preset" aria-describedby="graphics-description">
+          <option value="balanced" selected>Balanced</option>
+          <option value="performance">Performance</option>
+        </select>
+      </label>
+      <p id="graphics-description" role="status"></p>
+      <label class="graphics-setting" for="reduced-motion">Reduced motion
+        <input id="reduced-motion" type="checkbox">
+      </label>
+      <form method="dialog"><button class="secondary">Done</button></form>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

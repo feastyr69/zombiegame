@@ -96,6 +96,15 @@ export function createMuzzleFlash(scene, viewLayer) {
 
   return {
     load,
+    setShadowEnabled(enabled) {
+      worldLight.castShadow = enabled;
+      // Allocate a valid cube shadow map on the next world pass, even between shots.
+      worldLight.shadow.needsUpdate = enabled;
+      if (!enabled && worldLight.shadow.map) {
+        worldLight.shadow.map.dispose();
+        worldLight.shadow.map = null;
+      }
+    },
     setCollision(octree) {
       collision = octree;
       worldLight.visible = true;
@@ -138,7 +147,7 @@ export function createMuzzleFlash(scene, viewLayer) {
       if (obstruction && obstruction.distance < emitterDistance) {
         emitterRay.at(Math.max(0, obstruction.distance - 0.035), worldLight.position);
       }
-      worldLight.shadow.needsUpdate = pulse > 0;
+      worldLight.shadow.needsUpdate = worldLight.castShadow && pulse > 0;
       if (!mesh) return;
       twist.setFromAxisAngle(flashAxis, roll);
       mesh.position.copy(position);

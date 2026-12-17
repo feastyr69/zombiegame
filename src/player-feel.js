@@ -103,17 +103,18 @@ export class PlayerFeel {
     return running && !this.exhausted;
   }
 
-  applyCamera(camera, eye, yaw, pitch, aim, vitals) {
+  applyCamera(camera, eye, yaw, pitch, aim, vitals, reducedMotion = false) {
     const stride = Math.sin(this.stride);
     const step = Math.cos(this.stride * 2);
-    const amplitude = this.gait * MathUtils.lerp(1, 0.3, aim);
+    const amplitude = this.gait * MathUtils.lerp(1, 0.3, aim) * (reducedMotion ? 0.28 : 1);
     const sway = stride * amplitude * MathUtils.lerp(0.012, 0.036, this.runBlend);
     const roll = stride * amplitude * MathUtils.lerp(0.008, 0.035, this.runBlend);
     const bob = step * amplitude * MathUtils.lerp(0.013, 0.033, this.runBlend);
     const climb = Math.min(this.pitch.value, MathUtils.degToRad(5));
-    camera.position.set(eye.x + Math.cos(yaw) * sway, eye.y + bob + this.landing, eye.z - Math.sin(yaw) * sway);
+    const landing = this.landing * (reducedMotion ? 0.32 : 1);
+    camera.position.set(eye.x + Math.cos(yaw) * sway, eye.y + bob + landing, eye.z - Math.sin(yaw) * sway);
     camera.rotation.set(
-      pitch + climb + bob * 0.18 + this.landing * 0.24 + (vitals?.aimPitch ?? 0),
+      pitch + climb + bob * 0.18 + landing * 0.24 + (vitals?.aimPitch ?? 0),
       yaw + this.yaw.value + (vitals?.aimYaw ?? 0),
       roll,
     );

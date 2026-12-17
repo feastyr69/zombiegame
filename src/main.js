@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { cityViewDistance, loadCity } from './city.js';
 import { createDaylight } from './daylight.js';
 import { createFrameEffects } from './frame-effects.js';
+import { createGraphicsSettings } from './graphics.js';
 import { createMuzzleFlash } from './muzzle-flash.js';
 import { createPlayer } from './player.js';
 import { PlayerFeel, sprintSpeed } from './player-feel.js';
@@ -15,21 +16,22 @@ import './style.css';
 const worldFov = { ready: 62, sprint: 66, aim: 38 };
 const weaponFov = { ready: 57, aim: 50 };
 const sprintBlend = 0.12;
-const renderScales = [1, 0.85, 0.7];
 const viewLayer = 1;
 
 const elements = Object.fromEntries(
   ['viewport', 'menu', 'title', 'message', 'start', 'lighting', 'hud', 'weapon', 'magazine', 'reserve',
-    'action', 'hits', 'reticle', 'stamina', 'stamina-status', 'practice', 'leave', 'mode-title',
-    'wave-status', 'survival-score', 'target-score', 'remaining', 'reset-hint', 'health-panel',
-    'health-value', 'health', 'damage'].map(id => [id, document.getElementById(id)]),
+    'action', 'hits', 'reticle', 'stamina', 'stamina-status', 'stamina-panel', 'practice', 'leave',
+    'hud-status', 'range-status', 'range-controls', 'wave-status', 'target-score', 'health-panel', 'ammo-panel',
+    'health-value', 'health', 'damage', 'graphics', 'graphics-dialog', 'graphics-preset',
+    'graphics-description', 'reduced-motion'].map(id => [id, document.getElementById(id)]),
 );
 
 function createRenderer() {
   try {
-    return new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    return new THREE.WebGLRenderer({ antialias: false, alpha: false });
   } catch {
     elements.message.textContent = 'This range needs a desktop browser with WebGL 2 enabled.';
+    elements.graphics.disabled = true;
     return null;
   }
 }
@@ -48,32 +50,27 @@ function startRange(renderer) {
 
   const viewCamera = new THREE.PerspectiveCamera(weaponFov.ready, 1, 0.01, 12);
   viewCamera.layers.set(viewLayer);
-  // The parent camera includes both caster layers, while the world camera only draws the city.
-  const shadowCamera = new THREE.ArrayCamera([camera]);
-  shadowCamera.layers.enable(viewLayer);
   scene.add(viewCamera);
-  const weaponLights = new THREE.Group();
-  for (const [position, color, intensity] of [
-    [[-0.55, 0.85, 0.95], 0xffefe2, 2.3],
-    [[0.65, 0.55, -1.2], 0xa6c7f3, 1.1],
-  ]) {
-    const light = new THREE.DirectionalLight(color, intensity);
-    light.layers.set(viewLayer);
-    light.position.fromArray(position);
-    light.target.position.set(0, -0.2, -0.55);
-    weaponLights.add(light, light.target);
-  }
-  const weaponBounce = new THREE.HemisphereLight(0xdbe5ef, 0xb8a696, 0.45);
-  weaponBounce.layers.set(viewLayer);
-  weaponLights.add(weaponBounce);
-  weaponLights.visible = false;
-  viewCamera.add(weaponLights);
+  const weaponKey = new THREE.DirectionalLight(0xfff2de, 0.72);
+  weaponKey.layers.set(viewLayer);
+  weaponKey.target.position.set(0, -0.2, -0.52);
+  weaponKey.shadow.mapSize.setScalar(512);
+  weaponKey.shadow.autoUpdate = false;
+  weaponKey.shadow.bias = -0.00012;
+  weaponKey.shadow.normalBias = 0.002;
+  Object.assign(weaponKey.shadow.camera, {
+    left: -0.8, right: 0.8, bottom: -0.8, top: 0.8, near: 0.05, far: 4,
+  });
+  weaponKey.shadow.camera.updateProjectionMatrix();
+  const viewToLocal = new THREE.Quaternion();
+  viewCamera.add(weaponKey, weaponKey.target);
+  weaponKey.visible = false;
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
   const loadWeapons = createWeaponLoader(viewCamera, Math.min(anisotropy, 16));
   const muzzleFlash = createMuzzleFlash(scene, viewLayer);
   const frameEffects = createFrameEffects(renderer);
   let editingLighting = false;
-  const daylight = createDaylight(renderer, scene, camera, viewLayer, closeLighting);
+  const daylight = createDaylight(renderer, scene, camera, viewLayer, closeLighting, frameEffects.hdrAvailable);
 
   function closeLighting() {
     editingLighting = false;
@@ -101,18 +98,25 @@ function startRange(renderer) {
   let sampleTime = 0;
   let sampleFrames = 0;
   let slowWindows = 0;
+  let quality;
+  let reducedMotion = false;
+  let nextShadowUpdate = 0;
+  const updatePixelRatio = () => {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality.pixelRatioCap) * quality.scales[scaleIndex]);
+  };
   const resize = () => {
     scaleIndex = 0;
     sampleTime = sampleFrames = slowWindows = 0;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    updatePixelRatio();
+    const width = Math.max(1, window.innerWidth);
+    const height = Math.max(1, window.innerHeight);
+    renderer.setSize(width, height);
     for (const lens of [camera, viewCamera]) {
-      lens.aspect = window.innerWidth / window.innerHeight;
+      lens.aspect = width / height;
       lens.updateProjectionMatrix();
     }
   };
   window.addEventListener('resize', resize);
-  resize();
 
   const keys = new Set();
   const movementKeys = new Set([
@@ -155,6 +159,10 @@ function startRange(renderer) {
   let lookPitch = 0;
   let hitTime = 0;
   let headshotMarker = false;
+  let hudWave = 0;
+  let waveCue = 0;
+  let ammoCue = 0;
+  let healthCue = 0;
   let lastTime;
 
   const current = () => weapons[activeIndex];
@@ -174,16 +182,17 @@ function startRange(renderer) {
 
   function applyCameraPose() {
     player.getEyePosition(eye);
-    feel.applyCamera(camera, eye, lookYaw, lookPitch, aimAmount, mode === 'survival' ? vitals : undefined);
+    feel.applyCamera(camera, eye, lookYaw, lookPitch, aimAmount, mode === 'survival' ? vitals : undefined, reducedMotion);
   }
 
   function updateStaminaHUD() {
     const value = Math.round(feel.stamina * 100);
     if (elements.stamina.value !== value) elements.stamina.value = value;
-    elements['stamina-status'].toggleAttribute('hidden', !feel.exhausted);
+    elements['stamina-status'].hidden = !feel.exhausted;
+    elements['stamina-panel'].hidden = mode === 'survival' && !feel.exhausted && feel.stamina >= 0.25;
   }
 
-  function updateHUD() {
+  function updateHUD(showAmmo = false) {
     const weapon = current();
     elements.weapon.textContent = weapon.config.name;
     elements.magazine.textContent = weapon.ammo;
@@ -193,18 +202,37 @@ function startRange(renderer) {
       weapon.ammo === 0 ? (weapon.reserve ? 'R  Reload' : mode === 'survival' ? 'Out of ammo' : 'T  Refill ammo') : '';
     elements.reticle.classList.toggle('hit', hitTime > 0);
     elements.reticle.classList.toggle('headshot', hitTime > 0 && headshotMarker);
+    if (mode === 'survival' && showAmmo) {
+      ammoCue = 2;
+      elements['ammo-panel'].hidden = false;
+    }
   }
 
-  function updateSurvivalHUD() {
+  function updateSurvivalHUD(dt = 0) {
+    waveCue = Math.max(0, waveCue - dt);
+    ammoCue = Math.max(0, ammoCue - dt);
+    healthCue = Math.max(0, healthCue - dt);
+
+    const wave = Math.max(1, survival.wave);
+    if (wave !== hudWave) {
+      hudWave = wave;
+      waveCue = 2;
+    }
+    const resting = survival.rest > 0;
+    elements['hud-status'].hidden = !resting && waveCue === 0;
+    if (!elements['hud-status'].hidden) {
+      const status = resting ? `Resupply · Next wave in ${Math.ceil(survival.rest)}s` : `Wave ${wave}`;
+      if (elements['wave-status'].textContent !== status) elements['wave-status'].textContent = status;
+    }
+
+    if (dt > 0 && survival.damage > 0) healthCue = 2;
     const health = String(survival.health);
-    const remaining = String(survival.remaining);
-    const status = survival.rest > 0 ? `Resupply · Next wave in ${Math.ceil(survival.rest)}s` : `Wave ${Math.max(1, survival.wave)}`;
     if (elements['health-value'].textContent !== health) {
       elements['health-value'].textContent = health;
       elements.health.value = survival.health;
     }
-    if (elements.remaining.textContent !== remaining) elements.remaining.textContent = remaining;
-    if (elements['wave-status'].textContent !== status) elements['wave-status'].textContent = status;
+    elements['health-panel'].hidden = survival.health > 35 && healthCue === 0;
+    elements['ammo-panel'].hidden = ammoCue === 0 && phase !== 'reload' && current().ammo > 0;
     elements.damage.style.setProperty('--damage', damageFlash.toFixed(3));
   }
 
@@ -218,7 +246,7 @@ function startRange(renderer) {
     phase = 'switch';
     current().mount.visible = true;
     current().play('Take', { done: idle });
-    updateHUD();
+    updateHUD(true);
   }
 
   function equip(index) {
@@ -249,11 +277,12 @@ function startRange(renderer) {
         const transferred = Math.min(weapon.reserve, weapon.config.capacity - weapon.ammo);
         weapon.ammo += transferred;
         weapon.reserve -= transferred;
+        if (mode === 'survival') ammoCue = 2;
         idle();
       },
     });
     audio.play(weapon.config.name, 'reload', duration);
-    updateHUD();
+    updateHUD(true);
   }
 
   function fire() {
@@ -271,7 +300,7 @@ function startRange(renderer) {
     feel.fire(weapon.config.recoil, mode === 'survival' ? vitals.stress : 0);
     weapon.play('Shoot', { duration: weapon.config.interval, blend, done: idle });
     muzzleFlash.fire(weapon);
-    updateHUD();
+    updateHUD(true);
   }
 
   function reset() {
@@ -352,7 +381,7 @@ function startRange(renderer) {
         updateHUD();
       }
       damageFlash = Math.max(Math.min(0.92, survival.damage / 24), damageFlash - dt * 1.65);
-      updateSurvivalHUD();
+      updateSurvivalHUD(dt);
       if (survival.health <= 0) {
         gameOver = true;
         showPause();
@@ -402,6 +431,11 @@ function startRange(renderer) {
     footstepDistance = 0;
     velocity.set(0, 0, 0);
     feel.clearMotion();
+    frameEffects.resetMotion();
+    waveCue = ammoCue = healthCue = 0;
+    damageFlash = hitTime = 0;
+    headshotMarker = false;
+    elements.reticle.classList.remove('hit', 'headshot');
     lastTime = undefined;
   }
 
@@ -446,11 +480,12 @@ function startRange(renderer) {
     clearInput();
     vitals.reset();
     mode = nextMode;
+    frameEffects.resetExposure();
+    renderer.shadowMap.needsUpdate = true;
     started = true;
     gameOver = false;
     activeIndex = 0;
-    hitTime = damageFlash = 0;
-    headshotMarker = false;
+    hudWave = 0;
     feel.refillStamina();
     updateStaminaHUD();
     survival?.reset();
@@ -467,11 +502,17 @@ function startRange(renderer) {
       weapon.readyOrientation.copy(weapon.hip.orientation);
       weapon.place(0);
     }
-    elements['mode-title'].textContent = inSurvival ? 'Survival' : 'Practice range';
-    for (const id of ['wave-status', 'survival-score', 'health-panel']) elements[id].hidden = !inSurvival;
-    for (const id of ['target-score', 'reset-hint']) elements[id].hidden = inSurvival;
-    if (inSurvival) updateSurvivalHUD();
-    else elements.damage.style.removeProperty('--damage');
+    elements.hud.dataset.mode = mode;
+    elements['wave-status'].hidden = !inSurvival;
+    for (const id of ['range-status', 'target-score', 'range-controls']) elements[id].hidden = inSurvival;
+    if (inSurvival) {
+      updateSurvivalHUD();
+    } else {
+      elements['health-panel'].hidden = true;
+      elements['hud-status'].hidden = false;
+      elements['ammo-panel'].hidden = false;
+      elements.damage.style.removeProperty('--damage');
+    }
     take();
   }
 
@@ -481,6 +522,7 @@ function startRange(renderer) {
       return;
     }
     if (!started || gameOver) startSession(pendingMode);
+    else if (mode === 'survival') updateSurvivalHUD();
     elements.menu.hidden = true;
     elements.hud.hidden = false;
     audio.setPlaying(true);
@@ -546,6 +588,7 @@ function startRange(renderer) {
       city ?? loadCity(scene, cityAnisotropy).then(loaded => {
         city = loaded;
         daylight.setCity(city);
+        city.targets.setVisible(false);
         muzzleFlash.setCollision(city.practiceCollision);
         elements.lighting.disabled = false;
         placePlayer(city.practiceCollision);
@@ -584,7 +627,7 @@ function startRange(renderer) {
     if (survivalLoad || survival) return survivalLoad;
     survivalError = undefined;
     survivalLoad = import('./survival.js').then(({ loadSurvival }) =>
-      loadSurvival({ scene, city, audio, anisotropy: cityAnisotropy }))
+      loadSurvival({ scene, city, audio, anisotropy: cityAnisotropy, prepareActor: daylight.prepareActor }))
       .then(loaded => { survival = loaded; })
       .catch(error => { survivalError = error.message; })
       .finally(() => {
@@ -616,9 +659,10 @@ function startRange(renderer) {
     started = false;
     gameOver = false;
     mode = undefined;
+    frameEffects.resetExposure();
     survival?.reset();
     city.targets.reset();
-    city.targets.setVisible(true);
+    city.targets.setVisible(false);
     for (const weapon of weapons) weapon.mount.visible = false;
     placePlayer(city.practiceCollision);
     renderer.shadowMap.needsUpdate = true;
@@ -626,7 +670,7 @@ function startRange(renderer) {
   });
 
   function trackFrameTime(elapsed) {
-    if (elapsed <= 0 || scaleIndex === renderScales.length - 1) return;
+    if (elapsed <= 0 || scaleIndex === quality.scales.length - 1) return;
     sampleTime += elapsed;
     sampleFrames++;
     if (sampleTime < 1000) return;
@@ -636,50 +680,87 @@ function startRange(renderer) {
     if (slowWindows < 2) return;
     slowWindows = 0;
     scaleIndex++;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1) * renderScales[scaleIndex]);
+    updatePixelRatio();
   }
 
+  createGraphicsSettings({
+    dialog: elements['graphics-dialog'],
+    button: elements.graphics,
+    preset: elements['graphics-preset'],
+    motion: elements['reduced-motion'],
+    description: elements['graphics-description'],
+    hdrAvailable: frameEffects.hdrAvailable,
+    apply(_name, preset, motion) {
+      const renderingChanged = quality !== preset;
+      reducedMotion = motion;
+      if (!renderingChanged) return;
+      quality = preset;
+      daylight.setQuality(preset);
+      frameEffects.setQuality(preset);
+      muzzleFlash.setShadowEnabled(preset.hdr);
+      weaponKey.castShadow = preset.hdr;
+      if (!weaponKey.castShadow && weaponKey.shadow.map) {
+        weaponKey.shadow.map.dispose();
+        weaponKey.shadow.map = null;
+      }
+      nextShadowUpdate = 0;
+      renderer.shadowMap.needsUpdate = true;
+      resize();
+    },
+  });
+
+  const frame = {};
   renderer.setAnimationLoop(now => {
     const elapsed = lastTime === undefined ? 0 : now - lastTime;
     lastTime = now;
     const active = playing() && started && !gameOver;
+    const dt = Math.min(elapsed / 1000, 0.05);
     if (active) {
       trackFrameTime(elapsed);
-      update(Math.min(elapsed / 1000, 0.05));
+      update(dt);
     }
-    // The ArrayCamera updates its own matrices, not those of its world subcamera.
     camera.updateMatrixWorld();
     viewCamera.position.copy(camera.position);
     viewCamera.quaternion.copy(camera.quaternion);
     muzzleFlash.update(now, viewCamera, active);
     daylight.updateEnvironment();
     daylight.renderAtmosphere();
-    shadowCamera.position.copy(camera.position);
-    shadowCamera.quaternion.copy(camera.quaternion);
-    shadowCamera.projectionMatrix.copy(camera.projectionMatrix);
-    shadowCamera.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
-    if (active) renderer.shadowMap.needsUpdate = true;
-    frameEffects?.begin();
+    if (active && now >= nextShadowUpdate) {
+      renderer.shadowMap.needsUpdate = true;
+      nextShadowUpdate = now + quality.shadowInterval;
+    }
+    frame.aim = aimAmount;
+    frame.reducedMotion = reducedMotion;
+    frame.survival = mode !== 'practice';
+    frame.active = active && !gameOver;
+    frame.dt = elapsed / 1000;
+    frame.sprint = feel.runBlend;
+    frame.camera = camera;
+    if (renderer.shadowMap.needsUpdate) daylight.markWorldShadow();
+    frameEffects.begin();
     renderer.clear();
-    // Skip environment sampling on the city materials. The weapon pass uses the sky probe.
-    const environment = scene.environment;
-    scene.environment = null;
-    try {
-      muzzleFlash.setViewPass(false);
-      renderer.render(scene, shadowCamera);
-    } finally {
-      scene.environment = environment;
+    muzzleFlash.setViewPass(false);
+    renderer.render(scene, camera);
+    frameEffects.finishWorld(dt);
+
+    if (started) {
+      const blurWeapon = frameEffects.beginWeapon(aimAmount);
+      viewToLocal.copy(viewCamera.quaternion).invert();
+      weaponKey.position.copy(daylight.sunDirection).applyQuaternion(viewToLocal)
+        .multiplyScalar(2.2).add(weaponKey.target.position);
+      weaponKey.visible = true;
+      // Update the small weapon shadow map without rendering the city depth again.
+      weaponKey.shadow.needsUpdate = weaponKey.castShadow;
+      renderer.shadowMap.needsUpdate = weaponKey.castShadow;
+      try {
+        muzzleFlash.setViewPass(true);
+        renderer.render(scene, viewCamera);
+      } finally {
+        weaponKey.visible = false;
+      }
+      if (blurWeapon) frameEffects.endWeapon();
     }
-    frameEffects?.focusWorld(aimAmount);
-    renderer.clearDepth();
-    weaponLights.visible = true;
-    try {
-      muzzleFlash.setViewPass(true);
-      renderer.render(scene, viewCamera);
-    } finally {
-      weaponLights.visible = false;
-    }
-    frameEffects?.end();
+    frameEffects.end(frame);
   });
 
   void load();
