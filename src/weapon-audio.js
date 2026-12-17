@@ -30,6 +30,7 @@ export function createWeaponAudio() {
   const downloads = new Map();
   const previousShotPitch = new Map();
   const spatialSources = new Set();
+  const pauseSources = new Set();
   let context;
   let mix;
   let playing = false;
@@ -40,12 +41,14 @@ export function createWeaponAudio() {
 
   function decode(cue, download) {
     return download.then(async bytes => {
-      if (bytes) ready.set(cue, await context.decodeAudioData(bytes));
+      if (cue.synthesize) ready.set(cue, cue.synthesize(context));
+      else if (bytes) ready.set(cue, await context.decodeAudioData(bytes));
     }).catch(() => {});
   }
 
   function queue(cue) {
-    const download = fetch(cue.url).then(response => response.ok ? response.arrayBuffer() : null)
+    if (downloads.has(cue) || ready.has(cue)) return;
+    const download = cue.synthesize ? Promise.resolve() : fetch(cue.url).then(response => response.ok ? response.arrayBuffer() : null)
       .catch(() => null);
     if (context) void decode(cue, download);
     else downloads.set(cue, download);
@@ -78,6 +81,10 @@ export function createWeaponAudio() {
     if (playing === active) return;
     playing = active;
     if (!context) return;
+    if (!active) {
+      for (const source of pauseSources) source.stop();
+      pauseSources.clear();
+    }
     const change = active ? context.resume() : context.suspend();
     void change.catch(() => {});
   }
@@ -112,7 +119,7 @@ export function createWeaponAudio() {
     playSegment(buffer, cue.start, cueLength, now, rate, level);
   }
 
-  function playSegment(buffer, offset, length, when, rate, level) {
+  function playSegment(buffer, offset, length, when, rate, level, { eq, stopOnPause = false } = {}) {
     if (length <= 0) return;
     const source = context.createBufferSource();
     const envelope = context.createGain();
@@ -124,12 +131,26 @@ export function createWeaponAudio() {
     envelope.gain.linearRampToValueAtTime(level, when + Math.min(0.002, duration / 2));
     envelope.gain.setValueAtTime(level, end - Math.min(0.024, duration / 2));
     envelope.gain.linearRampToValueAtTime(0, end);
-    source.connect(envelope).connect(mix);
+    let signal = source;
+    const filters = [];
+    for (const [type, frequency] of Object.entries(eq ?? {})) {
+      const filter = context.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = frequency;
+      filter.Q.value = -3;
+      signal.connect(filter);
+      signal = filter;
+      filters.push(filter);
+    }
+    signal.connect(envelope).connect(mix);
     source.onended = () => {
+      if (stopOnPause) pauseSources.delete(source);
       source.disconnect();
+      for (const filter of filters) filter.disconnect();
       envelope.disconnect();
     };
     source.start(when, offset, length);
+    if (stopOnPause) pauseSources.add(source);
   }
 
   function listen(position, forward, up) {
@@ -142,9 +163,19 @@ export function createWeaponAudio() {
     }
   }
 
-  function playAt(cue, position, { muffled = false, rate = 1, volume = 1 } = {}) {
+  function playLocal(cue, { start = 0, end = Infinity, rate = 1, volume = 1, ...effects } = {}) {
     const buffer = ready.get(cue);
-    if (!buffer || !playing || context?.state !== 'running' || spatialSources.size >= 18) return;
+    if (buffer && playing && context?.state === 'running') {
+      playSegment(buffer, start, Math.min(end, buffer.duration) - start, context.currentTime, rate, volume, effects);
+    }
+  }
+
+  function playAt(cue, position, { muffled = false, rate = 1, volume = 1, impact = false, attack = 0.004 } = {}) {
+    const buffer = ready.get(cue);
+    if (!buffer || !playing || context?.state !== 'running' || spatialSources.size >= (impact ? 24 : 18)) return 0;
+    const offset = cue.start ?? 0;
+    const length = Math.min(cue.end ?? buffer.duration, buffer.duration) - offset;
+    if (length <= 0) return 0;
     const source = context.createBufferSource();
     const filter = context.createBiquadFilter();
     const gain = context.createGain();
@@ -152,7 +183,14 @@ export function createWeaponAudio() {
     source.buffer = buffer;
     source.playbackRate.value = rate;
     filter.frequency.value = muffled ? 1050 : 17000;
-    gain.gain.value = volume;
+    const now = context.currentTime;
+    const duration = length / rate;
+    const end = now + duration;
+    const onset = now + Math.min(attack, duration * 0.5);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(volume, onset);
+    gain.gain.setValueAtTime(volume, Math.max(onset, end - 0.025));
+    gain.gain.linearRampToValueAtTime(0, end);
     panner.panningModel = 'HRTF';
     panner.distanceModel = 'inverse';
     panner.refDistance = 3.5;
@@ -169,7 +207,8 @@ export function createWeaponAudio() {
       gain.disconnect();
       panner.disconnect();
     };
-    source.start();
+    source.start(now, offset, length);
+    return duration;
   }
 
   function clearSpatial() {
@@ -177,5 +216,5 @@ export function createWeaponAudio() {
     spatialSources.clear();
   }
 
-  return { unlock, setPlaying, play, queue, listen, playAt, clearSpatial };
+  return { unlock, setPlaying, play, queue, listen, playAt, playLocal, clearSpatial };
 }

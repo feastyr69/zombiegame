@@ -13,7 +13,6 @@ import copUrl from '../models/zombie/copzombie_l_actisdato.fbx?url';
 import jump1Url from '../models/zombie/anims/jump1.fbx?url';
 import jump3Url from '../models/zombie/anims/jump3.fbx?url';
 import jump4Url from '../models/zombie/anims/jump4.fbx?url';
-import walkUrl from '../models/zombie/anims/zombie walk.fbx?url';
 import runUrl from '../models/zombie/anims/zombie run.fbx?url';
 import crawlUrl from '../models/zombie/anims/zombie crawl.fbx?url';
 import attackUrl from '../models/zombie/anims/zombie attack.fbx?url';
@@ -30,11 +29,10 @@ const models = {
 };
 
 const actions = {
-  walk: { url: walkUrl, loop: true },
   run: { url: runUrl, loop: true },
   crawl: { url: crawlUrl, loop: true },
-  attack: { url: attackUrl, end: 1.62 },
-  bite: { url: biteUrl, end: 1.74 },
+  attack: { url: attackUrl, start: 0.42, end: 1.53 },
+  bite: { url: biteUrl, start: 0.42, end: 1.33 },
   death: { url: deathUrl },
   collapse: { url: fallUrl, end: 2.34 },
   trip: { url: fallUrl, end: 1.16 },
@@ -48,6 +46,11 @@ const actions = {
   takeoffQuick: { url: jump4Url, end: 0.13, drop: true },
   dropQuick: { url: jump4Url, start: 0.13, end: 0.77, drop: true },
   landQuick: { url: jump4Url, start: 0.77, drop: true },
+};
+
+const footfalls = {
+  run: [0.16, 0.66],
+  crawl: [0.2, 0.7],
 };
 
 const canonicalName = name => name.replace(/^mixamorig\d*:*/i, '');
@@ -196,6 +199,7 @@ export async function loadZombieAssets(anisotropy) {
   }));
 
   return {
+    height(name) { return models[name].height; },
     create(name) {
       const rig = rigs.get(name);
       const root = new Group();
@@ -213,22 +217,15 @@ export async function loadZombieAssets(anisotropy) {
         root,
         bones,
         height: models[name].height,
-        play(key, { fade = 0.18, duration, frozen = false } = {}) {
+        play(key, { fade = 0.12, duration } = {}) {
           const next = clips.get(key);
-          if (next === active) {
-            if (next.paused && !frozen && next.time === 0 && duration) {
-              next.setDuration(duration);
-              next.paused = false;
-            }
-            return;
-          }
+          if (next === active) return;
           const loop = actions[key].loop;
           const weights = new Map([...clips.values()].filter(action => action.isScheduled())
             .map(action => [action, action.getEffectiveWeight()]));
           next.reset().setLoop(loop ? LoopRepeat : LoopOnce, loop ? Infinity : 1);
           next.clampWhenFinished = true;
           if (duration) next.setDuration(duration);
-          next.paused = frozen;
           next.setEffectiveWeight(weights.get(next) ?? (weights.size && fade ? 0 : 1)).play();
           active = next;
           transition = weights.size && fade ? { weights, fade, elapsed: 0 } : undefined;
@@ -246,8 +243,17 @@ export async function loadZombieAssets(anisotropy) {
             active.setEffectiveWeight(MathUtils.lerp(transition.weights.get(active) ?? 0, 1, weight));
             if (weight >= 1) transition = undefined;
           }
-          if (actions[active?.getClip().name]?.loop) active.setEffectiveTimeScale(rate);
+          const clip = active?.getClip();
+          const beats = footfalls[clip?.name];
+          const previous = active?.time ?? 0;
+          if (beats) active.setEffectiveTimeScale(rate);
           mixer.update(dt);
+          if (!beats || rate <= 0) return false;
+          const end = previous + dt * rate;
+          return beats.some(phase => {
+            const beat = phase * clip.duration;
+            return (beat > previous && beat <= end) || beat + clip.duration <= end;
+          });
         },
         dispose() {
           mixer.stopAllAction();

@@ -27,6 +27,6 @@ Use `npm run build` to bundle the city, weapons, infected, and audio into `dist/
 
 ## Survival audio credits
 
-- **Zombie vocals** use the recordings by saturn91 from the [Zomby sfx pack](https://opengameart.org/content/zomby-sfx-pack), CC0.
-- **Footsteps** use recordings by GboxMikeFozzy from [Footsteps](https://opengameart.org/content/footsteps-0), CC0.
+- **Zombie vocals and impacts** use the supplied recordings in `sounds/zombies/` and `sounds/bullet_hit_zombie_.mp3`.
+- **Footsteps** are synthesized in-game.
 - **Landing** uses the recording by MentalSanityOff from [Jump Landing Sound](https://opengameart.org/content/jump-landing-sound), CC0.

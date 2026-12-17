@@ -5,7 +5,10 @@ import { createFrameEffects } from './frame-effects.js';
 import { createMuzzleFlash } from './muzzle-flash.js';
 import { createPlayer } from './player.js';
 import { PlayerFeel, sprintSpeed } from './player-feel.js';
+import { PlayerVitals } from './player-vitals.js';
+import { createVitalsAudio } from './vitals-audio.js';
 import { createWeaponAudio } from './weapon-audio.js';
+import { createFootsteps, queueFootsteps } from './footstep-audio.js';
 import { createWeaponLoader } from './weapons.js';
 import './style.css';
 
@@ -36,6 +39,9 @@ if (renderer) startRange(renderer);
 
 function startRange(renderer) {
   const audio = createWeaponAudio();
+  const playVitals = createVitalsAudio(audio);
+  queueFootsteps(audio);
+  const playFootstep = createFootsteps(audio);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(worldFov.ready, 1, 0.04, cityViewDistance);
   camera.rotation.order = 'YXZ';
@@ -122,6 +128,7 @@ function startRange(renderer) {
   const listenerUp = new THREE.Vector3();
   const sway = new THREE.Quaternion();
   const feel = new PlayerFeel();
+  const vitals = new PlayerVitals();
   let city;
   let player;
   let weapons;
@@ -141,11 +148,13 @@ function startRange(renderer) {
   let aiming = false;
   let sprinting = false;
   let jumpRequested = false;
+  let footstepDistance = 0;
   let aimAmount = 0;
   let baseFov = worldFov.ready;
   let lookYaw = 0;
   let lookPitch = 0;
   let hitTime = 0;
+  let headshotMarker = false;
   let lastTime;
 
   const current = () => weapons[activeIndex];
@@ -165,7 +174,7 @@ function startRange(renderer) {
 
   function applyCameraPose() {
     player.getEyePosition(eye);
-    feel.applyCamera(camera, eye, lookYaw, lookPitch, aimAmount);
+    feel.applyCamera(camera, eye, lookYaw, lookPitch, aimAmount, mode === 'survival' ? vitals : undefined);
   }
 
   function updateStaminaHUD() {
@@ -183,6 +192,7 @@ function startRange(renderer) {
     elements.action.textContent = phase === 'reload' ? 'Reloading…' :
       weapon.ammo === 0 ? (weapon.reserve ? 'R  Reload' : mode === 'survival' ? 'Out of ammo' : 'T  Refill ammo') : '';
     elements.reticle.classList.toggle('hit', hitTime > 0);
+    elements.reticle.classList.toggle('headshot', hitTime > 0 && headshotMarker);
   }
 
   function updateSurvivalHUD() {
@@ -254,8 +264,11 @@ function startRange(renderer) {
     weapon.ammo--;
     audio.play(weapon.config.name, 'fire');
     const hit = mode === 'survival' ? survival.fire(camera, weapon.config.automatic ? 34 : 25) : city.targets.fire(camera);
-    if (hit) hitTime = 0.16;
-    feel.fire(weapon.config.recoil);
+    if (hit) {
+      headshotMarker = hit === 'head';
+      hitTime = headshotMarker ? 0.22 : 0.16;
+    }
+    feel.fire(weapon.config.recoil, mode === 'survival' ? vitals.stress : 0);
     weapon.play('Shoot', { duration: weapon.config.interval, blend, done: idle });
     muzzleFlash.fire(weapon);
     updateHUD();
@@ -268,6 +281,7 @@ function startRange(renderer) {
     feel.refillStamina();
     updateStaminaHUD();
     hitTime = 0;
+    headshotMarker = false;
     updateHUD();
   }
 
@@ -306,6 +320,19 @@ function startRange(renderer) {
       const distance = player.move(velocity, dt, jump);
       jumpRequested = false;
       sprinting = feel.update(dt, { distance, grounded: player.grounded, sprint: wantsSprint, shiftHeld, crouched: duck });
+      if (player.grounded && distance / dt > 0.3) {
+        const stride = duck ? 0.85 : sprinting ? 1.77 : 1.30;
+        footstepDistance += distance;
+        if (footstepDistance >= stride) {
+          footstepDistance %= stride;
+          playFootstep(sprinting ? 'run' : 'walk', {
+            volume: duck ? 0.13 : sprinting ? 0.36 : 0.29,
+            rate: (duck ? 0.8 : 0.93) + Math.random() * 0.16,
+          });
+        }
+      } else {
+        footstepDistance = 0;
+      }
       updateStaminaHUD();
     }
 
@@ -332,6 +359,16 @@ function startRange(renderer) {
         document.exitPointerLock();
         return;
       }
+      vitals.update(dt, {
+        effort: feel.runBlend,
+        stamina: feel.stamina,
+        crouched: duck,
+        damage: survival.damage,
+        parasiteHit: survival.parasiteHit,
+        parasiteThreat: survival.getParasiteThreat(camera, eye),
+      });
+      applyCameraPose();
+      playVitals(vitals);
     }
 
     updateSprint();
@@ -348,7 +385,10 @@ function startRange(renderer) {
     if (firing && current().config.automatic) fire();
     if (hitTime > 0) {
       hitTime -= dt;
-      if (hitTime <= 0) elements.reticle.classList.remove('hit');
+      if (hitTime <= 0) {
+        headshotMarker = false;
+        elements.reticle.classList.remove('hit', 'headshot');
+      }
     }
   }
 
@@ -359,6 +399,7 @@ function startRange(renderer) {
     aiming = false;
     sprinting = false;
     jumpRequested = false;
+    footstepDistance = 0;
     velocity.set(0, 0, 0);
     feel.clearMotion();
     lastTime = undefined;
@@ -403,11 +444,13 @@ function startRange(renderer) {
 
   function startSession(nextMode) {
     clearInput();
+    vitals.reset();
     mode = nextMode;
     started = true;
     gameOver = false;
     activeIndex = 0;
     hitTime = damageFlash = 0;
+    headshotMarker = false;
     feel.refillStamina();
     updateStaminaHUD();
     survival?.reset();

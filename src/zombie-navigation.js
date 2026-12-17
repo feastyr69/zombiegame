@@ -91,7 +91,7 @@ export function createZombieNavigation(city) {
     for (const [dx, dz] of directions) link(node, at(node.column + dx, node.row + dz));
   }
 
-  const start = nearest(city.spawn, 4, false);
+  const start = nearest(city.survivalSpawn, 4, false);
   if (!start) throw new Error('The city spawn has no walkable route.');
   start.reachable = true;
   const connected = [start];
@@ -108,11 +108,17 @@ export function createZombieNavigation(city) {
     const lip = city.roofAt(x, z);
     const street = ground(tx, tz);
     if (!lip || !street || lip.y - street.y < 2.5 || !nearest(street, 1.7)) continue;
-    const inwardX = x - (tx - x) * 0.48;
-    const inwardZ = z - (tz - z) * 0.48;
-    const staging = city.roofAt(inwardX, inwardZ);
-    if (!staging || Math.abs(staging.y - lip.y) > 0.4) continue;
-    const lane = { lip, street, staging };
+    const inward = new Vector3(x - tx, 0, z - tz).normalize();
+    const runway = [lip];
+    for (let distance = 0.25; distance <= 10; distance += 0.25) {
+      const roof = city.roofAt(x + inward.x * distance, z + inward.z * distance);
+      if (!roof || Math.abs(roof.y - runway.at(-1).y) > 0.1 || !clear(roof, 2.28)) break;
+      runway.push(roof);
+    }
+    const middle = Math.min(16, Math.max(10, Math.floor(runway.length / 2)));
+    const staging = runway[middle];
+    if (!staging) continue;
+    const lane = { lip, street, staging, runway: runway.slice(0, middle + 1) };
     let usable = true;
     for (let step = 0; step <= 16; step++) {
       if (clear(dropPosition(sample, lane, step / 16))) continue;

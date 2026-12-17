@@ -19,8 +19,7 @@ Thumbs.db
 *.crdownload
 *.part
 
-# Large 3D assets
-models/
-
-# Game assets
+# Game assets (models, textures, audio, and other binary content)
 assets/
+models/
+sounds/

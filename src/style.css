@@ -36,3 +36,4 @@ button:disabled { opacity: .5; cursor: wait; }
 #reticle::before, #reticle.hit::after { content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; }
 #reticle::before { width: 4px; height: 4px; background: white; box-shadow: 0 0 4px #000; opacity: calc(1 - var(--aim-amount, 0)); }
 #reticle.hit::after { width: 12px; height: 12px; border: 1px solid #ffb658; box-shadow: 0 0 4px #000; }
+#reticle.hit.headshot::after { width: 13px; height: 13px; border: 2px solid #ff525b; border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
