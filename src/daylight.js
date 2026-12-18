@@ -197,6 +197,7 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
     gui,
     setCity({ model, root, bounds, materials, spawn }) {
       cityMaterials = materials;
+      casters.length = 0;
       atmosphere.setCity(spawn.y, root);
       const modelBounds = new THREE.Box3().setFromObject(model);
       receivers = new THREE.Box3(

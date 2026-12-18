@@ -172,16 +172,18 @@ export function createCityAtmosphere(renderer, camera, horizon) {
       }
     },
     setCity(groundHeight, city) {
+      for (const material of new Set(depthScene.children.map(mesh => mesh.material))) material.dispose();
+      depthScene.clear();
       uniforms.cityGroundHeight.value = groundHeight;
       city.updateWorldMatrix(true, true);
       const depthMaterials = new Map();
       city.traverse(object => {
         const { material } = object;
-        if (!object.isMesh || !object.layers.test(camera.layers) || !material?.isMeshStandardMaterial) return;
+        if (!object.isMesh || !object.visible || !object.layers.test(camera.layers) || !material?.isMeshStandardMaterial) return;
         const stationary = !object.userData.practiceTarget;
         addAtmosphere(material, { occlusion: stationary });
         // Decals share the depth of the underlying street and walls.
-        if (material.polygonOffset || !stationary) return;
+        if (material.polygonOffset || !material.depthWrite || !stationary) return;
         if (!depthMaterials.has(material)) {
           depthMaterials.set(material, new THREE.MeshDepthMaterial({
             side: material.side,

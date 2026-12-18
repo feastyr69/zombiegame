@@ -32,6 +32,7 @@ const headshotImpact = { url: headshotUrl };
 const parasiteHeadshots = [parasiteHeadshotOne, parasiteHeadshotTwo].map(url => ({ url }));
 const landing = { url: landingUrl };
 const roofSpeed = 3.7;
+const corpseFadeTime = 3;
 const zones = [
   ['Head', 'HeadTop_End', 0.112, 'head'],
   ['Hips', 'Spine2', 0.215, 'body'],
@@ -44,12 +45,15 @@ const zones = [
 
 const flatDistance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export async function loadSurvival({ scene, city, audio, anisotropy, prepareActor, onProgress }) {
+export function loadSurvivalAssets({ audio, anisotropy, prepareActor, onProgress }) {
   for (const cue of new Set([...parasiteGroans, ...parasiteHurts, impact, headshotImpact, ...parasiteHeadshots, landing])) {
     audio.queue(cue);
   }
-  const assets = await loadZombieAssets(anisotropy, prepareActor, onProgress);
-  return createSurvival(scene, city, createZombieNavigation(city), assets, audio);
+  return loadZombieAssets(anisotropy, prepareActor, onProgress);
+}
+
+export function createMapSurvival(map, assets, audio) {
+  return createSurvival(map.root, map, createZombieNavigation(map), assets, audio);
 }
 
 export function createSurvival(scene, city, navigation, assets, audio) {
@@ -141,21 +145,34 @@ export function createSurvival(scene, city, navigation, assets, audio) {
     zombie.voiceReady = clock + duration + 0.45;
   }
 
+  function spawnHidden(eye, point, height) {
+    to.subVectors(point, eye).setY(0).normalize();
+    for (const fraction of [0.08, 0.40, 0.68, 0.98]) {
+      for (const side of [-0.39, 0, 0.39]) {
+        from.copy(point).y += height * fraction;
+        from.x += to.z * side;
+        from.z -= to.x * side;
+        if (!navigation.occluded(eye, from)) return false;
+      }
+    }
+    return true;
+  }
+
   function spawn(feet, eye) {
     const name = queued[0];
     const actorHeight = assets.height(name);
     const lanes = navigation.lanes.filter(lane => {
-      if (reserved.has(lane) || flatDistance(feet, lane.street) < 4.25) return false;
-      if (zombies.some(zombie => flatDistance(zombie.actor.root.position, lane.street) < 1.5)) return false;
-      return [0.35, 0.63, 0.98].every(height => {
-        from.copy(lane.staging).y += actorHeight * height;
-        return navigation.occluded(eye, from);
-      });
+      if (reserved.has(lane) || feet.distanceTo(lane.street) < 4.25) return false;
+      if (zombies.some(zombie => zombie.actor.root.position.distanceTo(lane.street) < 1.5)) return false;
+      return spawnHidden(eye, lane.staging, actorHeight);
     });
     if (!lanes.length) return false;
     const draw = lane => {
-      dropPosition(from, lane, 0.65).y += 0.85;
-      const concealedDrop = navigation.occluded(eye, from) ? 9 : 0;
+      let concealedDrop = 0;
+      if (!lane.walkIn) {
+        dropPosition(from, lane, 0.65).y += 0.85;
+        if (navigation.occluded(eye, from)) concealedDrop = 9;
+      }
       return flatDistance(feet, lane.street) + concealedDrop + (lastLane === lane ? 10 : 0) + random() * 5;
     };
     const lane = lanes.map(lane => ({ lane, score: draw(lane) })).sort((a, b) => a.score - b.score)[0].lane;
@@ -164,12 +181,12 @@ export function createSurvival(scene, city, navigation, assets, audio) {
     const actor = assets.create(name);
     const drop = name === 'parasite' ? 'Heavy' : stagedCount % 4 === 2 ? 'Low' : 'Quick';
     const zombie = {
-      actor, name, stats, lane, drop, crawl: false, state: 'roof',
+      actor, name, stats, lane, drop, crawl: false, state: lane.walkIn ? 'hunt' : 'roof',
       health: stats.health, legDamage: 0, time: 0,
-      flight: Math.sqrt((lane.lip.y - lane.street.y) * 2 / 12.5),
-      roofTime: flatDistance(lane.staging, lane.lip) / roofSpeed, recovery: 0, stun: 0, nextStun: 0,
+      flight: lane.walkIn ? 0 : Math.sqrt((lane.lip.y - lane.street.y) * 2 / 12.5),
+      roofTime: lane.walkIn ? 0 : flatDistance(lane.staging, lane.lip) / roofSpeed, recovery: 0, stun: 0, nextStun: 0,
       voiceReady: 0, voiceTime: 2.6 + random() * 3.5,
-      facing: Math.atan2(lane.street.x - lane.lip.x, lane.street.z - lane.lip.z),
+      facing: lane.walkIn ? 0 : Math.atan2(lane.street.x - lane.lip.x, lane.street.z - lane.lip.z),
       speed: 0, replan: 0, path: [], flank: stagedCount % 2 ? 1 : -1,
     };
     stagedCount++;
@@ -179,7 +196,7 @@ export function createSurvival(scene, city, navigation, assets, audio) {
     actor.play('run', { fade: 0 });
     playVoice(zombie, eye, false, 1.15);
     zombies.push(zombie);
-    reserved.add(lane);
+    if (!lane.walkIn) reserved.add(lane);
     lastLane = lane;
     return true;
   }
@@ -189,9 +206,8 @@ export function createSurvival(scene, city, navigation, assets, audio) {
     reserved.delete(zombie.lane);
     zombie.state = 'dead';
     zombie.time = 0;
-    zombie.actor.play(zombie.crawl ? 'lowDeath' : zombie.name === 'warzombie' ? 'collapse' : 'death');
+    zombie.deathDuration = zombie.actor.play(zombie.crawl ? 'lowDeath' : zombie.name === 'warzombie' ? 'collapse' : 'death');
     corpses.push(zombie);
-    if (corpses.length > 6) corpses.shift().actor.dispose();
   }
 
   function landed(zombie) {
@@ -286,7 +302,7 @@ export function createSurvival(scene, city, navigation, assets, audio) {
   function tryStep(zombie, distance) {
     const position = zombie.actor.root.position;
     const floor = navigation.ground(position.x + Math.sin(zombie.facing) * distance,
-      position.z + Math.cos(zombie.facing) * distance);
+      position.z + Math.cos(zombie.facing) * distance, position.y);
     if (floor && Math.abs(floor.y - position.y) <= 0.27 && navigation.clear(floor, zombie.actor.height)) {
       position.copy(floor);
     }
@@ -331,10 +347,10 @@ export function createSurvival(scene, city, navigation, assets, audio) {
     zombie.replan -= dt;
     if (zombie.replan <= 0) {
       zombie.replan = 0.42 + random() * 0.18;
-      zombie.direct = flatDistance(position, target) < 14 && navigation.canWalk(position, target, bodyHeight);
+      zombie.direct = position.distanceTo(target) < 14 && navigation.canWalk(position, target, bodyHeight);
       zombie.path = zombie.direct ? [] : navigation.route(position, target);
     }
-    while (zombie.path.length && flatDistance(position, zombie.path[0]) < 0.38) zombie.path.shift();
+    while (zombie.path.length && position.distanceTo(zombie.path[0]) < (city.floorsAt ? 0.23 : 0.38)) zombie.path.shift();
     const goal = zombie.path[0] ?? target;
     steering.subVectors(goal, position);
     steering.y = 0;
@@ -343,7 +359,7 @@ export function createSurvival(scene, city, navigation, assets, audio) {
       if (other === zombie || !['hunt', 'attack', 'land'].includes(other.state)) continue;
       const next = other.actor.root.position;
       const spacing = flatDistance(position, next);
-      if (spacing > 0.001 && spacing < 0.90) {
+      if (spacing > 0.001 && spacing < 0.90 && Math.abs(position.y - next.y) < 0.8) {
         const weight = (0.90 - spacing) * 1.05 / spacing;
         steering.x += (position.x - next.x) * weight;
         steering.z += (position.z - next.z) * weight;
@@ -351,17 +367,17 @@ export function createSurvival(scene, city, navigation, assets, audio) {
     }
     steering.clampLength(0, 1);
     zombie.stun = Math.max(0, zombie.stun - dt);
-    const desired = distance > reach * 0.68 ? pace * (zombie.stun > 0 ? 0.62 : 1) : 0;
+    const desired = (distance > reach * 0.68 || Math.abs(position.y - feet.y) > 0.65) ? pace * (zombie.stun > 0 ? 0.62 : 1) : 0;
     zombie.speed = MathUtils.lerp(zombie.speed, desired, 1 - Math.exp(-8.5 * dt));
     const travel = Math.min(flatDistance(position, goal), zombie.speed * dt);
     let moved = 0;
     if (travel > 0.0005) {
       from.copy(position).addScaledVector(steering, travel);
-      let floor = navigation.ground(from.x, from.z);
+      let floor = navigation.ground(from.x, from.z, position.y);
       if (!floor || Math.abs(floor.y - position.y) > 0.38 || !navigation.clear(floor, bodyHeight)) {
         step.subVectors(goal, position).setY(0).normalize();
         from.copy(position).addScaledVector(step, travel);
-        floor = navigation.ground(from.x, from.z);
+        floor = navigation.ground(from.x, from.z, position.y);
         if (floor && (Math.abs(floor.y - position.y) > 0.38 || !navigation.clear(floor, bodyHeight))) floor = undefined;
       }
       if (floor) {
@@ -431,11 +447,16 @@ export function createSurvival(scene, city, navigation, assets, audio) {
     for (let i = zombies.length - 1; i >= 0; i--) if (zombies[i].state === 'dead') zombies.splice(i, 1);
     for (let i = corpses.length - 1; i >= 0; i--) {
       const corpse = corpses[i];
+      const animationTime = Math.min(dt, Math.max(0, corpse.deathDuration - corpse.time));
+      if (animationTime > 0) corpse.actor.update(animationTime);
       corpse.time += dt;
-      if (corpse.time > 12) {
+      const fade = (corpse.time - corpse.deathDuration) / corpseFadeTime;
+      if (fade >= 1) {
         corpse.actor.dispose();
         corpses.splice(i, 1);
-      } else if (corpse.time < 3.4) corpse.actor.update(dt);
+      } else if (fade > 0) {
+        corpse.actor.fade(1 - fade);
+      }
     }
     if (!rest && !queued.length && !zombies.length && health > 0) {
       rest = 12;

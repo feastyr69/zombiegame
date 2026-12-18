@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Abandoned City | Rooftop Survival</title>
+    <title>Zombie Survival</title>
   </head>
   <body>
     <div id="viewport"></div>
@@ -70,9 +70,15 @@
     <div id="rotate-device" role="status" hidden>Rotate your device to landscape to play.</div>
     <main id="menu" hidden>
       <div class="menu-content">
-        <h1 id="title">Rooftop Survival</h1>
+        <h1 id="title">Zombie Survival</h1>
         <p id="message" role="status">Listen for movement above the street.</p>
         <progress id="survival-progress" max="100" value="0" aria-label="Loading Survival assets" hidden></progress>
+        <label id="map-choice" for="map-select">Survival map
+          <select id="map-select">
+            <option value="city">Rooftop City</option>
+            <option value="subway">Subway Station</option>
+          </select>
+        </label>
         <nav class="menu-actions" aria-label="Game menu">
         <button id="start" disabled>Start Survival</button>
         <button id="practice" class="secondary" disabled>Practice Range</button>

@@ -218,13 +218,14 @@ export async function loadZombieAssets(anisotropy, prepareActor, onProgress = ()
       });
       let active;
       let transition;
+      let fadeMaterials;
       return {
         root,
         bones,
         height: models[name].height,
         play(key, { fade = 0.12, duration } = {}) {
           const next = clips.get(key);
-          if (next === active) return;
+          if (next === active) return next.getClip().duration / next.getEffectiveTimeScale();
           const loop = actions[key].loop;
           const weights = new Map([...clips.values()].filter(action => action.isScheduled())
             .map(action => [action, action.getEffectiveWeight()]));
@@ -236,6 +237,7 @@ export async function loadZombieAssets(anisotropy, prepareActor, onProgress = ()
           transition = weights.size && fade ? { weights, fade, elapsed: 0 } : undefined;
           if (!transition) for (const other of weights.keys()) if (other !== next) other.stop();
           mixer.update(0);
+          return duration ?? next.getClip().duration;
         },
         update(dt, rate = 1) {
           if (transition) {
@@ -260,7 +262,31 @@ export async function loadZombieAssets(anisotropy, prepareActor, onProgress = ()
             return (beat > previous && beat <= end) || beat + clip.duration <= end;
           });
         },
+        fade(amount) {
+          if (!fadeMaterials) {
+            fadeMaterials = new Map();
+            const cloneMaterial = source => {
+              if (fadeMaterials.has(source)) return fadeMaterials.get(source);
+              const material = source.clone();
+              material.transparent = true;
+              material.depthWrite = false;
+              fadeMaterials.set(source, material);
+              return material;
+            };
+            model.traverse(mesh => {
+              if (!mesh.isSkinnedMesh) return;
+              mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneMaterial) : cloneMaterial(mesh.material);
+              mesh.castShadow = false;
+            });
+            prepareActor?.(model);
+          }
+          for (const [source, material] of fadeMaterials) {
+            material.opacity = source.opacity * amount;
+            material.alphaTest = source.alphaTest * amount;
+          }
+        },
         dispose() {
+          if (fadeMaterials) for (const material of fadeMaterials.values()) material.dispose();
           mixer.stopAllAction();
           mixer.uncacheRoot(model);
           root.removeFromParent();

@@ -10,7 +10,7 @@ const jumpSpeed = 4.1;
 const groundSnap = 0.06;
 const maxStep = 1 / 120;
 
-export function createPlayer({ collision, bounds, spawn }) {
+export function createPlayer({ collision, bounds, spawn, fallLimit = spawn.y - 2 }) {
   const body = new Capsule(new Vector3(), new Vector3(), radius);
   const probe = new Capsule(new Vector3(), new Vector3(), radius);
   const offset = new Vector3();
@@ -90,7 +90,7 @@ export function createPlayer({ collision, bounds, spawn }) {
         moveInsideBounds(0, 0);
       }
 
-      if (body.start.y < spawn.y - 2) {
+      if (body.start.y < fallLimit) {
         placeAtSpawn();
         return 0;
       }

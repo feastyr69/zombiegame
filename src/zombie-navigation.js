@@ -1,7 +1,6 @@
 import { Ray, Vector3 } from 'three';
 import { Capsule } from 'three/addons/math/Capsule.js';
 
-const gridSize = 1;
 const radius = 0.39;
 const height = 1.95;
 const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -19,6 +18,8 @@ export function dropPosition(out, lane, t) {
 }
 
 export function createZombieNavigation(city) {
+  const layered = Boolean(city.floorsAt);
+  const gridSize = layered ? 0.45 : 1;
   const capsule = new Capsule(new Vector3(), new Vector3(), radius);
   const sample = new Vector3();
   const ray = new Ray();
@@ -26,13 +27,18 @@ export function createZombieNavigation(city) {
   const depth = Math.floor((city.bounds.front - city.bounds.back) / gridSize) + 1;
 
   function clear(position, bodyHeight = height) {
-    capsule.start.copy(position).y += radius + 0.04;
-    capsule.end.copy(position).y += Math.max(radius, bodyHeight - radius) + 0.04;
+    const lift = layered ? 0.12 : 0.04;
+    capsule.start.copy(position).y += radius + lift;
+    capsule.end.copy(position).y += Math.max(radius, bodyHeight - radius) + lift;
     const hit = city.collision.capsuleIntersect(capsule);
     return !hit || (hit.normal.y > 0.72 && hit.depth < 0.12);
   }
 
-  function ground(x, z) {
+  function ground(x, z, referenceY) {
+    if (layered) {
+      return city.floorsAt(x, z).reduce((best, point) =>
+        !best || Math.abs(point.y - referenceY) < Math.abs(best.y - referenceY) ? point : best, undefined);
+    }
     try { return city.groundAt(x, z); } catch { return undefined; }
   }
 
@@ -49,15 +55,16 @@ export function createZombieNavigation(city) {
   const nodes = new Array(width * depth);
   for (let row = 0; row < depth; row++) {
     for (let column = 0; column < width; column++) {
-      const point = ground(city.bounds.left + column * gridSize, city.bounds.back + row * gridSize);
-      if (point && clear(point)) {
-        nodes[row * width + column] = { column, row, point, links: [], reachable: false };
-      }
+      const x = city.bounds.left + column * gridSize;
+      const z = city.bounds.back + row * gridSize;
+      const candidates = layered ? city.floorsAt(x, z) : [ground(x, z)];
+      nodes[row * width + column] = candidates.filter(point => point && clear(point))
+        .map(point => ({ column, row, point, links: [], reachable: false }));
     }
   }
 
   function at(x, z) {
-    return x < 0 || x >= width || z < 0 || z >= depth ? undefined : nodes[z * width + x];
+    return x < 0 || x >= width || z < 0 || z >= depth ? [] : nodes[z * width + x];
   }
 
   function nearest(position, maxDistance = 4, reachable = true) {
@@ -68,31 +75,47 @@ export function createZombieNavigation(city) {
     let distance = maxDistance ** 2;
     for (let z = row - cells; z <= row + cells; z++) {
       for (let x = column - cells; x <= column + cells; x++) {
-        const node = at(x, z);
-        if (!node || (reachable && !node.reachable)) continue;
-        const next = node.point.distanceToSquared(position);
-        if (next < distance) {
-          best = node;
-          distance = next;
+        for (const node of at(x, z)) {
+          if (reachable && !node.reachable) continue;
+          const next = node.point.distanceToSquared(position);
+          if (next < distance) {
+            best = node;
+            distance = next;
+          }
         }
       }
     }
     return best;
   }
 
-  function link(from, to) {
-    if (!to || Math.abs(from.point.y - to.point.y) > 0.4) return;
-    sample.lerpVectors(from.point, to.point, 0.5);
-    if (clear(sample)) from.links.push(to);
+  function canWalk(from, to, bodyHeight) {
+    const length = from.distanceTo(to);
+    const steps = Math.ceil(length / (layered ? 0.22 : 0.55));
+    let previousY = from.y;
+    for (let i = 1; i <= steps; i++) {
+      sample.lerpVectors(from, to, i / steps);
+      if (layered) {
+        const floor = ground(sample.x, sample.z, previousY);
+        if (!floor || Math.abs(floor.y - previousY) > 0.26) return false;
+        sample.y = previousY = floor.y;
+      }
+      if (!clear(sample, bodyHeight)) return false;
+    }
+    return !layered || Math.abs(previousY - to.y) < 0.24;
   }
 
-  for (const node of nodes) {
-    if (!node) continue;
-    for (const [dx, dz] of directions) link(node, at(node.column + dx, node.row + dz));
+  for (const node of nodes.flat()) {
+    for (const [dx, dz] of directions) {
+      for (const next of at(node.column + dx, node.row + dz)) {
+        if (Math.abs(node.point.y - next.point.y) > 0.4) continue;
+        if (layered ? canWalk(node.point, next.point) && canWalk(next.point, node.point) :
+          clear(sample.lerpVectors(node.point, next.point, 0.5))) node.links.push(next);
+      }
+    }
   }
 
   const start = nearest(city.survivalSpawn, 4, false);
-  if (!start) throw new Error('The city spawn has no walkable route.');
+  if (!start) throw new Error('The player spawn has no walkable route.');
   start.reachable = true;
   const connected = [start];
   for (const node of connected) {
@@ -104,7 +127,7 @@ export function createZombieNavigation(city) {
   }
 
   const lanes = [];
-  for (const [x, z, tx, tz] of roofRoutes) {
+  for (const [x, z, tx, tz] of layered ? [] : roofRoutes) {
     const lip = city.roofAt(x, z);
     const street = ground(tx, tz);
     if (!lip || !street || lip.y - street.y < 2.5 || !nearest(street, 1.7)) continue;
@@ -128,19 +151,18 @@ export function createZombieNavigation(city) {
     if (usable) lanes.push(lane);
   }
 
-  if (lanes.length < 4) throw new Error('Could not verify enough rooftop drops in the city.');
+  if (layered) {
+    for (const marker of city.entryPoints) {
+      const entry = nearest(marker, 0.8);
+      if (!entry) throw new Error('A subway stair entrance has no route to the concourse.');
+      lanes.push({ staging: entry.point, street: entry.point, walkIn: true });
+    }
+  } else if (lanes.length < 4) {
+    throw new Error('Could not verify enough rooftop drops in the city.');
+  }
 
   return {
-    lanes, occluded, ground, clear, nearest,
-    canWalk(from, to, bodyHeight) {
-      const length = from.distanceTo(to);
-      const steps = Math.ceil(length / 0.55);
-      for (let i = 1; i <= steps; i++) {
-        sample.lerpVectors(from, to, i / steps);
-        if (!clear(sample, bodyHeight)) return false;
-      }
-      return true;
-    },
+    lanes, occluded, ground, clear, nearest, canWalk,
     route(from, to) {
       const start = nearest(from);
       const end = nearest(to);

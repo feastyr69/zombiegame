@@ -21,7 +21,7 @@ const sprintBlend = 0.12;
 const viewLayer = 1;
 
 const elements = Object.fromEntries(
-  ['viewport', 'loader', 'loader-message', 'loader-progress', 'loader-retry', 'survival-progress', 'menu', 'title', 'message', 'start', 'hud', 'weapon', 'magazine', 'reserve',
+  ['viewport', 'loader', 'loader-message', 'loader-progress', 'loader-retry', 'survival-progress', 'map-choice', 'map-select', 'menu', 'title', 'message', 'start', 'hud', 'weapon', 'magazine', 'reserve',
     'action', 'hits', 'reticle', 'stamina', 'stamina-status', 'stamina-panel', 'practice', 'leave',
     'hud-status', 'range-status', 'range-controls', 'wave-status', 'target-score', 'health-panel', 'ammo-panel',
     'health-value', 'health', 'damage', 'graphics', 'graphics-dialog', 'graphics-preset',
@@ -129,15 +129,20 @@ function startRange(renderer) {
   const sway = new THREE.Quaternion();
   const feel = new PlayerFeel();
   const vitals = new PlayerVitals();
+  const maps = {
+    city: { label: 'Rooftop City', hint: 'Listen for movement above the street.' },
+    subway: { label: 'Subway Station', hint: 'Watch the stairs. The infected are coming up from below.' },
+  };
   let city;
+  let activeMap;
+  let survivalAssets;
   let player;
   let weapons;
   let survival;
-  let survivalLoad;
-  let survivalError;
   let baseReady = false;
   let mode;
   let pendingMode;
+  let pendingMap;
   let gameOver = false;
   let damageFlash = 0;
   let activeIndex = 0;
@@ -216,7 +221,7 @@ function startRange(renderer) {
     elements.weapon.textContent = weapon.config.name;
     elements.magazine.textContent = weapon.ammo;
     elements.reserve.textContent = ` / ${weapon.reserve}`;
-    elements.hits.textContent = `${city.targets.score} / ${city.targets.targetCount}`;
+    if (mode === 'practice') elements.hits.textContent = `${city.targets.score} / ${city.targets.targetCount}`;
     elements.action.textContent = phase === 'reload' ? 'Reloading…' :
       weapon.ammo === 0 ? (weapon.reserve ? 'R  Reload' : mode === 'survival' ? 'Out of ammo' : 'T  Refill ammo') : '';
     if (mode === 'survival' && showAmmo) {
@@ -468,13 +473,14 @@ function startRange(renderer) {
     }
     elements.hud.hidden = true;
     elements.menu.hidden = false;
+    elements['map-choice'].hidden = true;
     if (gameOver) {
       elements.title.textContent = 'Overrun';
       elements.message.textContent = `Reached wave ${survival.wave} · ${survival.kills} infected cleared`;
       elements.start.textContent = 'Restart Survival';
     } else if (started) {
       elements.title.textContent = 'Paused';
-      elements.message.textContent = 'Resume to return to the city.';
+      elements.message.textContent = mode === 'survival' ? maps[activeMap].label : 'Practice Range';
       elements.start.textContent = mode === 'survival' ? 'Resume Survival' : 'Resume Range';
     }
     if (started) elements.start.disabled = false;
@@ -482,12 +488,25 @@ function startRange(renderer) {
     elements.practice.hidden = started;
   }
 
-  function placePlayer(collision, spawn = city.spawn) {
-    player = createPlayer({ collision, bounds: city.bounds, spawn });
+  function placePlayer(map, collision, spawn = map.spawn, lookAt = map.lookAt ?? city.targets.firstCenter) {
+    player = createPlayer({ collision, bounds: map.bounds, spawn, fallLimit: map.fallLimit });
     player.getEyePosition(camera.position);
-    camera.lookAt(city.targets.firstCenter);
+    camera.lookAt(lookAt);
     lookYaw = camera.rotation.y;
     lookPitch = camera.rotation.x;
+  }
+
+  function activateMap(id) {
+    if (activeMap === id) return;
+    if (activeMap) {
+      survival?.reset();
+      maps[activeMap].world.root.visible = false;
+    }
+    activeMap = id;
+    const { world, game } = maps[id];
+    survival = game;
+    world.root.visible = true;
+    daylight.setCity(world);
   }
 
   function startSession(nextMode) {
@@ -502,12 +521,15 @@ function startRange(renderer) {
     hudWave = 0;
     feel.refillStamina();
     updateStaminaHUD();
+    const inSurvival = mode === 'survival';
+    activateMap(inSurvival ? pendingMap : 'city');
+    survival = maps[activeMap].game;
     survival?.reset();
     city.targets.reset();
-    const inSurvival = mode === 'survival';
     city.targets.setVisible(!inSurvival);
-    const collision = inSurvival ? city.collision : city.practiceCollision;
-    placePlayer(collision, inSurvival ? city.survivalSpawn : city.spawn);
+    const world = maps[activeMap].world;
+    const collision = inSurvival ? world.collision : city.practiceCollision;
+    placePlayer(world, world.playerCollision ?? collision, inSurvival ? world.survivalSpawn : world.spawn);
     muzzleFlash.setCollision(collision);
     for (const weapon of weapons) {
       weapon.resetAmmo();
@@ -635,10 +657,11 @@ function startRange(renderer) {
     const results = await Promise.allSettled([
       step(city ?? loadCity(scene, cityAnisotropy).then(loaded => {
         city = loaded;
-        daylight.setCity(city);
+        maps.city.world = city;
+        activateMap('city');
         city.targets.setVisible(false);
         muzzleFlash.setCollision(city.practiceCollision);
-        placePlayer(city.practiceCollision);
+        placePlayer(city, city.practiceCollision);
       })),
       step(weapons ?? loadWeapons().then(loaded => {
         weapons = loaded;
@@ -657,18 +680,21 @@ function startRange(renderer) {
       elements['loader-progress'].value = 100;
       elements.loader.hidden = true;
       showMainMenu();
-      void preloadSurvival();
+      void preloadSurvival(elements['map-select'].value);
     }
   }
 
   elements['loader-retry'].addEventListener('click', () => void load());
 
   function showMainMenu() {
-    elements.title.textContent = 'Rooftop Survival';
-    elements.start.disabled = !baseReady || (!survival && !survivalError);
-    elements.start.textContent = survivalError ? 'Retry Survival loading' : survival ? 'Start Survival' : 'Loading Survival…';
-    elements.message.textContent = survivalError ?? (survival ? 'Listen for movement above the street.' : 'Loading the infected. Practice Range is ready.');
-    elements['survival-progress'].hidden = !survivalLoad;
+    const selected = maps[elements['map-select'].value];
+    elements.title.textContent = 'Zombie Survival';
+    elements['map-choice'].hidden = false;
+    elements.start.disabled = !baseReady || Boolean(selected.loading);
+    elements.start.textContent = selected.error ? 'Retry loading' : selected.loading ? 'Loading Survival…' : 'Start Survival';
+    elements.message.textContent = selected.error ?? (selected.loading ? `Preparing ${selected.label}…` : selected.hint);
+    elements['survival-progress'].hidden = !selected.loading;
+    elements['survival-progress'].value = selected.progress ?? 0;
     elements.practice.hidden = false;
     elements.practice.disabled = !baseReady;
     elements.leave.hidden = true;
@@ -676,25 +702,46 @@ function startRange(renderer) {
     elements.menu.hidden = false;
   }
 
-  function preloadSurvival() {
-    if (survivalLoad || survival) return survivalLoad;
-    survivalError = undefined;
-    elements['survival-progress'].hidden = false;
-    elements['survival-progress'].value = 0;
-    elements.message.textContent = 'Loading Survival assets…';
-    survivalLoad = import('./survival.js').then(({ loadSurvival }) =>
-      loadSurvival({ scene, city, audio, anisotropy: cityAnisotropy, prepareActor: daylight.prepareActor,
-        onProgress: (loaded, total) => { elements['survival-progress'].value = loaded / total * 100; } }))
-      .then(loaded => { survival = loaded; elements['survival-progress'].value = 100; })
-      .catch(error => { survivalError = error.message; })
-      .finally(() => {
-        survivalLoad = undefined;
-        elements['survival-progress'].hidden = true;
-        if (!started) showMainMenu();
+  function preloadSurvival(id) {
+    const selected = maps[id];
+    if (selected.loading || selected.game) return selected.loading;
+    selected.error = undefined;
+    selected.loading = import('./survival.js').then(({ loadSurvivalAssets, createMapSurvival }) => {
+      survivalAssets ??= loadSurvivalAssets({
+        audio, anisotropy: cityAnisotropy, prepareActor: daylight.prepareActor,
+        onProgress(loaded, total) {
+          for (const map of Object.values(maps)) map.progress = loaded / total * 100;
+          if (!started) elements['survival-progress'].value = loaded / total * 100;
+        },
+      }).catch(error => {
+        survivalAssets = undefined;
+        throw error;
       });
+      const world = selected.world ?? import('./subway.js').then(({ loadSubway }) =>
+        loadSubway(scene, cityAnisotropy)).then(loaded => {
+        loaded.root.visible = false;
+        selected.world = loaded;
+        return loaded;
+      });
+      return Promise.allSettled([world, survivalAssets]).then(([map, assets]) => {
+        if (map.status === 'rejected') throw map.reason;
+        if (assets.status === 'rejected') throw assets.reason;
+        selected.game = createMapSurvival(map.value, assets.value, audio);
+      });
+    }).catch(error => {
+      selected.error = error.message;
+    }).finally(() => {
+      selected.loading = undefined;
+      if (!started) showMainMenu();
+    });
     if (!started) showMainMenu();
-    return survivalLoad;
+    return selected.loading;
   }
+
+  elements['map-select'].addEventListener('change', () => {
+    showMainMenu();
+    void preloadSurvival(elements['map-select'].value);
+  });
 
   async function enterFullscreen() {
     try {
@@ -713,6 +760,7 @@ function startRange(renderer) {
 
   function requestPlay(nextMode) {
     pendingMode = nextMode;
+    pendingMap = started ? activeMap : elements['map-select'].value;
     audio.unlock();
     if (touchMode) {
       touchActive = true;
@@ -730,7 +778,7 @@ function startRange(renderer) {
 
   elements.start.addEventListener('click', () => {
     if (loadingFailed) void load();
-    else if (!started && !survival) void preloadSurvival();
+    else if (!started && !maps[elements['map-select'].value].game) void preloadSurvival(elements['map-select'].value);
     else requestPlay(mode ?? 'survival');
   });
   elements.practice.addEventListener('click', () => requestPlay('practice'));
@@ -740,10 +788,12 @@ function startRange(renderer) {
     mode = undefined;
     frameEffects.resetExposure();
     survival?.reset();
+    activateMap('city');
     city.targets.reset();
     city.targets.setVisible(false);
+    muzzleFlash.setCollision(city.practiceCollision);
     for (const weapon of weapons) weapon.mount.visible = false;
-    placePlayer(city.practiceCollision);
+    placePlayer(city, city.practiceCollision);
     renderer.shadowMap.needsUpdate = true;
     showMainMenu();
   });

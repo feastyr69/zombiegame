@@ -131,7 +131,8 @@ button:disabled { opacity: .5; cursor: wait; }
 /* Keep the city visible behind the menu and darken the side that holds text. */
 :root { --menu-ink: #e4ded4; --menu-accent: #cc756c; }
 #menu {
-  place-items: end start;
+  place-items: safe end start;
+  overflow-y: auto;
   color: var(--menu-ink);
   padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(clamp(20px, 7vw, 110px), env(safe-area-inset-left));
   background: linear-gradient(90deg, #100e0ef5, #100e0e99 45%, #100e0e38), linear-gradient(0deg, #100e0edd, transparent 58%);
@@ -139,6 +140,9 @@ button:disabled { opacity: .5; cursor: wait; }
 .menu-content { width: min(100%, 31rem); margin-block-end: clamp(0px, 5dvh, 48px); }
 #menu h1 { font: 700 clamp(30px, 7vw, 76px)/.98 Georgia, serif; letter-spacing: -.045em; }
 #menu #message { color: #c4b9ae; }
+#map-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 0 10px; }
+#map-choice[hidden] { display: none; }
+#map-select { padding: 6px 10px; font: inherit; color: inherit; background: #201919; border: 1px solid #765d55; }
 .menu-actions { display: grid; justify-items: start; gap: 0; }
 #menu button { width: auto; min-height: 44px; margin: 0; padding: 5px 10px; border: 0; border-left: 2px solid transparent; background: transparent; color: inherit; text-align: left; }
 #menu #start { border-left-color: var(--menu-accent); color: #f3d8ce; }
