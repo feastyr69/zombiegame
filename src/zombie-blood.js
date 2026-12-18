@@ -80,7 +80,7 @@ export function createZombieBlood(scene, collision) {
         float taper = mix(0.42, 1.0, sprayUV.y * 0.5 + 0.5);
         vec2 shape = vec2(sprayUV.x / taper, sprayUV.y);
         float plume = 1.0 - smoothstep(0.15, 1.0, length(shape));
-        gl_FragColor = vec4(mix(vec3(0.20, 0.003, 0.007), vec3(0.36, 0.009, 0.016), plume), alpha * plume);
+        gl_FragColor = vec4(mix(vec3(0.078, 0.0015, 0.003), vec3(0.17, 0.004, 0.008), plume), alpha * plume);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -152,7 +152,7 @@ export function createZombieBlood(scene, collision) {
     transform.scale.set(size * vary(1.15, 1.65), size, 1);
     transform.updateMatrix();
     marks.setMatrixAt(markCursor, transform.matrix);
-    marks.setColorAt(markCursor, color.setHSL(0.992, 0.83, vary(0.065, 0.12)));
+    marks.setColorAt(markCursor, color.setHSL(0.984, 0.79, vary(0.038, 0.074)));
     markLifetimes[markCursor] = 8;
     markOpacity.setX(markCursor, 1);
     marks.count = Math.min(marks.count + 1, markCapacity);

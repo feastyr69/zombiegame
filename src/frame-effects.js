@@ -100,9 +100,10 @@ export function createFrameEffects(renderer) {
   weaponBlur.blendDst = THREE.OneMinusSrcAlphaFactor;
   weaponBlur.toneMapped = false;
 
+  let grainTime = 0;
   const output = pass({
     image: target.texture, exposure: null, aspect: 1, aim: 0,
-    lensEnabled: false, useExposure: false, balanced: false,
+    lensEnabled: false, subwayLens: false, grainFrame: 0, useExposure: false, balanced: false,
     poseDelta: new THREE.Matrix3(), projectionScale: new THREE.Vector2(1, 1), turnBlur: 0, sprintBlur: 0,
   }, `
     varying vec2 imageUv;
@@ -111,6 +112,8 @@ export function createFrameEffects(renderer) {
     uniform float aspect;
     uniform float aim;
     uniform bool lensEnabled;
+    uniform bool subwayLens;
+    uniform float grainFrame;
     uniform bool useExposure;
     uniform bool balanced;
     uniform mat3 poseDelta;
@@ -139,14 +142,14 @@ export function createFrameEffects(renderer) {
         vec2 p = imageUv * 2.0 - 1.0;
         vec2 sensor = vec2(aspect, 1.0);
         float radius = length(p * sensor) / length(sensor);
-        float angle = 0.88;
+        float angle = subwayLens ? 1.03 : 0.88;
         float r = max(radius, 0.00001);
         // Invert an equidistant lens projection against the rectilinear render.
         float scale = tan(r * angle) / (r * tan(angle));
         float strength = mix(1.0, 0.16, aim);
         uv = 0.5 + 0.5 * p * mix(1.0, scale, strength);
         float aperture = length((imageUv - vec2(0.5, 0.515)) * vec2(1.72, 2.18));
-        vignette -= 0.76 * smoothstep(0.56, 1.22, aperture);
+        vignette -= (subwayLens ? 0.81 : 0.76) * smoothstep(0.56, 1.22, aperture);
       }
 
       vec3 color = texture2D(image, uv).rgb;
@@ -163,11 +166,24 @@ export function createFrameEffects(renderer) {
         color /= balanced ? 7.0 : 3.0;
       }
 
+      if (subwayLens) {
+        vec2 edge = imageUv - 0.5;
+        vec2 fringe = edge * dot(edge, edge) * mix(0.009, 0.002, aim);
+        color.r = mix(color.r, texture2D(image, uv + fringe).r, 0.55);
+        color.b = mix(color.b, texture2D(image, uv - fringe).b, 0.55);
+      }
       if (useExposure) color *= texture2D(exposure, vec2(0.5)).r;
       gl_FragColor = vec4(max(color, vec3(0.0)) * vignette, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       gl_FragColor.rgb *= 0.88;
+      if (subwayLens) {
+        vec3 pixel = fract(vec3(floor(gl_FragCoord.xy), grainFrame) * 0.1031);
+        pixel += dot(pixel, pixel.yzx + 33.33);
+        float grain = fract((pixel.x + pixel.y) * pixel.z) - 0.5;
+        float luma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        gl_FragColor.rgb = clamp(gl_FragColor.rgb + grain * 0.045 * smoothstep(0.02, 0.18, luma), 0.0, 1.0);
+      }
     }
   `);
 
@@ -230,7 +246,7 @@ export function createFrameEffects(renderer) {
     endWeapon() {
       draw(weaponBlur, target);
     },
-    end({ aim, reducedMotion, survival, active, dt, sprint, camera }) {
+    end({ aim, reducedMotion, survival, subway, active, dt, sprint, camera }) {
       const uniforms = output.uniforms;
       const validMotion = active && survival && !reducedMotion && dt > 0 && dt < 0.12;
       const projection = camera.projectionMatrix.elements;
@@ -249,6 +265,9 @@ export function createFrameEffects(renderer) {
       uniforms.aspect.value = target.width / target.height;
       uniforms.balanced.value = balanced;
       uniforms.lensEnabled.value = survival;
+      uniforms.subwayLens.value = subway;
+      if (subway && active && !reducedMotion) grainTime = (grainTime + Math.min(dt, 0.1)) % 16;
+      uniforms.grainFrame.value = reducedMotion ? 0 : Math.floor(grainTime * 24);
       uniforms.useExposure.value = balanced;
       uniforms.exposure.value = balanced ? exposure[exposureIndex].texture : null;
       uniforms.aim.value = aim;

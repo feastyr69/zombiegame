@@ -50,7 +50,7 @@ export function createCityAtmosphere(renderer, camera, horizon) {
   const quad = new FullScreenQuad(null);
   const uniforms = {
     cityGroundHeight: { value: 0 },
-    cityFogColor: { value: horizon },
+    cityFogColor: { value: horizon.clone() },
     cityFogDensity: { value: 0.035 },
     cityOcclusionStrength: { value: 0.55 },
     cityOcclusion: { value: filteredOcclusion.texture },
@@ -78,6 +78,7 @@ export function createCityAtmosphere(renderer, camera, horizon) {
   function addAtmosphere(material, { occlusion = false } = {}) {
     if (prepared.has(material)) return;
     prepared.add(material);
+    const environmentSpecular = material.userData.subwayEnvironmentSpecular ?? 1;
     material.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = `varying vec3 cityWorldPosition;\n${shader.vertexShader}`.replace(
@@ -146,13 +147,26 @@ export function createCityAtmosphere(renderer, camera, horizon) {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, cityFogColor, 1.0 - exp(-fogDepth * fogDepth));
         #include <tonemapping_fragment>
       `);
+      if (environmentSpecular !== 1) {
+        shader.uniforms.environmentSpecular = { value: environmentSpecular };
+        shader.fragmentShader = `uniform float environmentSpecular;
+${shader.fragmentShader}`
+          .replace('#include <lights_fragment_maps>', `
+            #include <lights_fragment_maps>
+            radiance *= environmentSpecular;
+            #ifdef USE_CLEARCOAT
+              clearcoatRadiance *= environmentSpecular;
+            #endif
+          `);
+      }
     };
-    material.customProgramCacheKey = () => `cityAtmosphere/${Number(occlusion)}`;
+    material.customProgramCacheKey = () => `cityAtmosphere/${Number(occlusion)}/${environmentSpecular}`;
     material.needsUpdate = true;
   }
 
   return {
     fogDensity: uniforms.cityFogDensity,
+    fogColor: uniforms.cityFogColor.value,
     setOcclusionStrength(value) {
       aoStrength = value;
       uniforms.cityOcclusionStrength.value = divisor ? value : 0;

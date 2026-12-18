@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Octree } from 'three/addons/math/Octree.js';
 import { addSubwayReflection } from './subway-reflection.js';
+import { createSubwayLightingCache } from './subway-lighting-cache.js';
 import subwayUrl from '../models/map3.glb?url';
 
 // The exporter marks opaque and cutout texture atlases as blended.
@@ -14,7 +15,23 @@ const entrances = [
   { x: 27.1, y: -3.64, z: -15.25 },
 ];
 
-function addFixture(parent, mount, outward, color, intensity, range, length, shadowLights) {
+const haloSize = 48;
+const haloPixels = new Uint8Array(haloSize * haloSize * 4);
+for (let y = 0; y < haloSize; y++) {
+  for (let x = 0; x < haloSize; x++) {
+    const horizontal = Math.max(0, Math.abs((x + 0.5) / haloSize * 2 - 1) - 0.5) * 2;
+    const vertical = (y + 0.5) / haloSize * 2 - 1;
+    const falloff = Math.max(0, 1 - Math.hypot(horizontal, vertical));
+    const offset = (y * haloSize + x) * 4;
+    haloPixels.fill(255, offset, offset + 3);
+    haloPixels[offset + 3] = Math.round(255 * falloff ** 3);
+  }
+}
+const tubeHalo = new THREE.DataTexture(haloPixels, haloSize, haloSize);
+tubeHalo.magFilter = tubeHalo.minFilter = THREE.LinearFilter;
+tubeHalo.needsUpdate = true;
+
+function addFixture(parent, mount, outward, color, intensity, range, length, shadowLights, cacheShadow = false) {
   const fixture = new THREE.Group();
   fixture.position.copy(mount);
   fixture.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), outward);
@@ -22,12 +39,19 @@ function addFixture(parent, mount, outward, color, intensity, range, length, sha
     new THREE.MeshStandardMaterial({ color: 0x32383b, roughness: 0.78 }));
   housing.position.y = -0.045;
   const tube = new THREE.Mesh(new THREE.BoxGeometry(length * 0.88, 0.04, 0.12),
-    new THREE.MeshBasicMaterial({ color }));
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.4) }));
   tube.position.y = -0.1;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tubeHalo, color, opacity: 0.32, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  glow.position.y = -0.14;
+  if (outward.y === 0) glow.material.rotation = Math.PI / 2;
+  glow.scale.set(length * 1.8, 0.6, 1);
   // Wall lights aim into the stairwell and down, with limited spill behind the fixture.
   const light = new THREE.SpotLight(color, intensity, range, outward.y === 0 ? 0.96 : Math.PI / 3, 0.55);
   light.position.y = -0.17;
-  fixture.add(housing, tube, light);
+  fixture.add(housing, tube, glow, light);
   light.target.position.set(0, -3, 0);
   if (outward.y === 0) {
     light.target.position.add(new THREE.Vector3(0, -2, 0)
@@ -36,6 +60,7 @@ function addFixture(parent, mount, outward, color, intensity, range, length, sha
   fixture.add(light.target);
   if (shadowLights) {
     light.castShadow = true;
+    light.userData.cachedStationShadow = cacheShadow;
     light.shadow.autoUpdate = false;
     light.shadow.mapSize.setScalar(512);
     light.shadow.camera.near = 0.22;
@@ -57,7 +82,7 @@ function addStationLighting(root, collision, shadowLights) {
     ray.direction.set(0, 1, 0);
     const ceiling = collision.rayIntersect(ray);
     if (ceiling && ceiling.distance < 4.5) {
-      addFixture(root, ceiling.position, downward, 0xd5e6ff, 88, 12, 1.8, shadowLights);
+      addFixture(root, ceiling.position, downward, 0xd5e6ff, 88, 12, 1.8, shadowLights, z === -45 || z === -16.8);
     }
   }
   for (const [x, y, z, side, color, shadow] of [
@@ -196,6 +221,7 @@ export async function loadSubway(scene, anisotropy) {
   const entryPoints = addLowerLandings(model, shadowLights);
   addDarkRecesses(model);
   const materials = new Set();
+  const reflectiveWalls = [];
   model.traverse(object => {
     if (!object.isMesh) return;
     const meshMaterials = [].concat(object.material);
@@ -211,14 +237,22 @@ export async function loadSubway(scene, anisotropy) {
         // The main terrazzo atlas and the polished trim have separate finishes.
         // Keep the broader highlights off concrete and the textured stair treads.
         if (material.name === 'TextureMaterial_6') {
+          material.userData.subwayEnvironmentSpecular = 0.075;
           material.roughness = 0.46;
-          material.clearcoat = 0.52;
+          material.clearcoat = 0.40;
           material.clearcoatRoughness = 0.27;
         } else if (material.name === 'TextureMaterial_9') {
-          material.roughness = 0.57;
-          material.clearcoat = 0.28;
-          material.clearcoatRoughness = 0.32;
+          material.userData.subwayEnvironmentSpecular = 0.36;
+          material.roughness = 0.54;
+          material.clearcoat = 0.34;
+          material.clearcoatRoughness = 0.40;
+          reflectiveWalls.push(material);
+        } else if (material.name === 'TextureMaterial_5') {
+          material.userData.subwayEnvironmentSpecular = 0.28;
+          material.roughness = 0.61;
+          reflectiveWalls.push(material);
         } else {
+          material.userData.subwayEnvironmentSpecular = 0.22;
           material.roughness = Math.max(0.70, material.roughness);
         }
       }
@@ -256,9 +290,10 @@ export async function loadSubway(scene, anisotropy) {
   if (!survivalSpawn) throw new Error('The subway concourse has no floor at the player start.');
 
   addStationLighting(root, collision, shadowLights);
+  const lightingCache = createSubwayLightingCache(root, reflectiveWalls);
   const reflection = addSubwayReflection(root, model, floorsAt);
   scene.add(root);
   return { root, model, materials, bounds, collision, playerCollision, floorsAt, entryPoints, survivalSpawn, indoor: true,
-    shadowLights, reflection, spawn: survivalSpawn, lookAt: new THREE.Vector3(25, 3.8, -28),
+    shadowLights, reflection, lightingCache, spawn: survivalSpawn, lookAt: new THREE.Vector3(25, 3.8, -28),
     fallLimit: box.min.y - 2 };
 }

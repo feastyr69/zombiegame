@@ -144,6 +144,7 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
   let indoor = false;
   let subwayShadowLights = [];
   let subwayReflection;
+  let subwayLightingCache;
   let subwayShadowSize = 512;
 
   function applyEnvironment() {
@@ -227,18 +228,21 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
   return {
     gui,
     preloadSubwayEnvironment() { return loadEnvironment(subwayEnvironmentUrl, 'subway'); },
-    setCity({ model, root, bounds, materials, spawn, indoor: isIndoor = false, shadowLights = [], reflection }) {
+    setCity({ model, root, bounds, materials, spawn, indoor: isIndoor = false, shadowLights = [], reflection, lightingCache }) {
       indoor = isIndoor;
       sky.visible = sun.visible = hemisphere.visible = !indoor;
       // A scene background would also clear the world during the weapon render pass.
       renderer.setClearColor(indoor ? 0x07090c : 0x151515);
-      atmosphere.fogDensity.value = indoor ? 0 : settings.fogDensity;
+      atmosphere.fogDensity.value = indoor ? 0.052 : settings.fogDensity;
+      if (indoor) atmosphere.fogColor.setHex(0x515d67);
+      else atmosphere.fogColor.copy(horizon);
       applyEnvironment();
       cityMaterials = materials;
       casters.length = 0;
       atmosphere.setCity(spawn.y, root);
       subwayShadowLights = shadowLights;
       subwayReflection = reflection;
+      subwayLightingCache = lightingCache;
       if (indoor) {
         receivers = undefined;
         void loadEnvironment(subwayEnvironmentUrl, 'subway');
@@ -274,12 +278,15 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
     sunDirection,
     markWorldShadow() {
       if (indoor) {
-        for (const light of subwayShadowLights) light.shadow.needsUpdate = true;
+        for (const light of subwayShadowLights) {
+          if (!light.userData.cachedStationShadow) light.shadow.needsUpdate = true;
+        }
       } else {
         sun.shadow.needsUpdate = true;
       }
     },
     renderAtmosphere: atmosphere.render,
+    prepareSubwayLighting() { subwayLightingCache?.prepare(renderer, camera, scene); },
     setWeapons(weapons) {
       for (const weapon of weapons) {
         for (const material of [...weapon.environmentMaterials, ...weapon.reflectiveMaterials]) {

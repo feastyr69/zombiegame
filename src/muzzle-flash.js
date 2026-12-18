@@ -9,6 +9,9 @@ const flashColor = 0xffb475;
 const rifleFlash = { worldRange: 4.2, worldIntensity: 8.5, viewIntensity: 1.55, size: 1.32, opacity: 1 };
 const pistolFlash = { worldRange: 3, worldIntensity: 5.6, viewIntensity: 1.1, size: 1.22, opacity: 0.82 };
 
+const subwayRifleFlash = { ...rifleFlash, worldRange: 9.0, worldIntensity: 58, worldDuration: 70 };
+const subwayPistolFlash = { ...pistolFlash, worldRange: 7.0, worldIntensity: 38, worldDuration: 66 };
+
 export function createMuzzleFlash(scene, viewLayer) {
   const worldLight = new THREE.PointLight(flashColor, 0, rifleFlash.worldRange, 2);
   worldLight.visible = false;
@@ -35,7 +38,9 @@ export function createMuzzleFlash(scene, viewLayer) {
   let firstFrame;
   let roll;
   let pulse = 0;
+  let viewPulse = 0;
   let profile = rifleFlash;
+  let subway = false;
   let collision;
   const load = Promise.allSettled([
     new OBJLoader().loadAsync(flashModelUrl),
@@ -108,6 +113,11 @@ export function createMuzzleFlash(scene, viewLayer) {
         worldLight.shadow.map = null;
       }
     },
+    setSubway(active) {
+      subway = active;
+      weapon = undefined;
+      pulse = viewPulse = 0;
+    },
     setCollision(octree) {
       collision = octree;
       worldLight.visible = true;
@@ -115,11 +125,13 @@ export function createMuzzleFlash(scene, viewLayer) {
     },
     setViewPass(viewPass) {
       worldLight.intensity = viewPass ? 0 : profile.worldIntensity * pulse;
-      viewLight.intensity = viewPass ? profile.viewIntensity * pulse : 0;
+      viewLight.intensity = viewPass ? profile.viewIntensity * viewPulse : 0;
     },
     fire(firingWeapon) {
       weapon = firingWeapon;
-      profile = weapon.config.automatic ? rifleFlash : pistolFlash;
+      profile = subway
+        ? (weapon.config.automatic ? subwayRifleFlash : subwayPistolFlash)
+        : (weapon.config.automatic ? rifleFlash : pistolFlash);
       firstFrame = undefined;
       roll = Math.random() * Math.PI * 2;
     },
@@ -127,11 +139,13 @@ export function createMuzzleFlash(scene, viewLayer) {
       if (!playing) weapon = undefined;
       firstFrame ??= now;
       const elapsed = now - firstFrame;
-      if (elapsed >= flashDuration) weapon = undefined;
+      const worldDuration = profile.worldDuration ?? lightDuration;
+      if (elapsed >= Math.max(flashDuration, worldDuration)) weapon = undefined;
       const active = Boolean(weapon?.mount.visible);
       const flashFade = 1 - THREE.MathUtils.smoothstep(elapsed, 12, flashDuration);
-      pulse = active ? Math.max(1 - elapsed / lightDuration, 0) ** 2 : 0;
-      if (mesh) mesh.visible = core.visible = active;
+      pulse = active ? Math.max(1 - elapsed / worldDuration, 0) ** 2 : 0;
+      viewPulse = active ? Math.max(1 - elapsed / lightDuration, 0) ** 2 : 0;
+      if (mesh) mesh.visible = core.visible = active && elapsed < flashDuration;
       if (!active) return;
 
       weapon.muzzle.getWorldPosition(position);

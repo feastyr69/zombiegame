@@ -1,3 +1,4 @@
+import { attachSubwayAcoustics, createSubwayImpulse } from './subway-audio.js';
 import rifleFireUrl from '../sounds/assault_rifle_fire.wav?url';
 import rifleReloadUrl from '../sounds/assault_rifle_reload.wav?url';
 import pistolFireUrl from '../sounds/game_pistol_fire.wav?url';
@@ -33,6 +34,10 @@ export function createWeaponAudio() {
   const pauseSources = new Set();
   let context;
   let mix;
+  let compressor;
+  let indoors = false;
+  let subwayImpulse;
+  let detachRoom;
   let playing = false;
 
   for (const weapon of Object.values(recordings)) {
@@ -59,12 +64,14 @@ export function createWeaponAudio() {
     if (context || !window.AudioContext) return;
     try {
       context = new window.AudioContext();
-      mix = context.createDynamicsCompressor();
-      mix.threshold.value = -12;
-      mix.ratio.value = 8;
+      mix = context.createGain();
+      compressor = context.createDynamicsCompressor();
+      compressor.threshold.value = -12;
+      compressor.ratio.value = 8;
       const output = context.createGain();
       output.gain.value = 0.8;
-      mix.connect(output).connect(context.destination);
+      mix.connect(compressor).connect(output).connect(context.destination);
+      if (indoors) connectSubwayRoom();
     } catch {
       void context?.close().catch(() => {});
       context = undefined;
@@ -75,6 +82,23 @@ export function createWeaponAudio() {
     void context.resume().catch(() => {});
     for (const [cue, download] of downloads) void decode(cue, download);
     downloads.clear();
+  }
+
+  function connectSubwayRoom() {
+    subwayImpulse ??= createSubwayImpulse(context);
+    detachRoom = attachSubwayAcoustics(context, mix, compressor, subwayImpulse);
+  }
+
+  function setSubway(active) {
+    if (indoors === active) return;
+    indoors = active;
+    if (!context) return;
+    if (active) {
+      connectSubwayRoom();
+    } else {
+      detachRoom?.();
+      detachRoom = undefined;
+    }
   }
 
   function setPlaying(active) {
@@ -225,5 +249,5 @@ export function createWeaponAudio() {
     spatialSources.clear();
   }
 
-  return { unlock, setPlaying, play, queue, listen, playAt, playLocal, clearSpatial };
+  return { unlock, setSubway, setPlaying, play, queue, listen, playAt, playLocal, clearSpatial };
 }

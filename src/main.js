@@ -505,6 +505,8 @@ function startRange(renderer) {
     activeMap = id;
     const { world, game } = maps[id];
     survival = game;
+    audio.setSubway(id === 'subway');
+    muzzleFlash.setSubway(id === 'subway');
     world.root.visible = true;
     daylight.setCity(world);
   }
@@ -855,6 +857,7 @@ function startRange(renderer) {
     viewCamera.position.copy(camera.position);
     viewCamera.quaternion.copy(camera.quaternion);
     muzzleFlash.update(now, viewCamera, active);
+    daylight.prepareSubwayLighting();
     daylight.renderAtmosphere();
     if (renderer.shadowMap.needsUpdate || (active && now >= nextSunShadowUpdate)) {
       daylight.markWorldShadow();
@@ -865,6 +868,7 @@ function startRange(renderer) {
     frame.aim = aimAmount;
     frame.reducedMotion = reducedMotion;
     frame.survival = mode !== 'practice';
+    frame.subway = activeMap === 'subway' && mode === 'survival';
     frame.active = active && !gameOver;
     frame.dt = elapsed / 1000;
     frame.sprint = feel.runBlend;
