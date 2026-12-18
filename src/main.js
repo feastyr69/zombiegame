@@ -11,6 +11,7 @@ import { createVitalsAudio } from './vitals-audio.js';
 import { createWeaponAudio } from './weapon-audio.js';
 import { createFootsteps, queueFootsteps } from './footstep-audio.js';
 import { createWeaponLoader } from './weapons.js';
+import { createSubwayWeaponLighting } from './subway-weapon-lighting.js';
 import { createTouchControls, prefersTouch } from './touch-controls.js';
 import { createControlSettings } from './control-settings.js';
 import './style.css';
@@ -69,6 +70,7 @@ function startRange(renderer) {
   const viewToLocal = new THREE.Quaternion();
   viewCamera.add(weaponKey, weaponKey.target);
   weaponKey.visible = false;
+  const subwayWeaponLighting = createSubwayWeaponLighting(viewCamera, weaponKey);
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
   const loadWeapons = createWeaponLoader(viewCamera, Math.min(anisotropy, 16));
   const muzzleFlash = createMuzzleFlash(scene, viewLayer);
@@ -496,6 +498,18 @@ function startRange(renderer) {
     lookPitch = camera.rotation.x;
   }
 
+  function applyWeaponShadowQuality() {
+    const shadow = weaponKey.shadow;
+    const enabled = quality.hdr || activeMap === 'subway';
+    const size = Math.min(quality.hdr ? 512 : 256, renderer.capabilities.maxTextureSize);
+    if ((!enabled || shadow.mapSize.x !== size) && shadow.map) {
+      shadow.map.dispose();
+      shadow.map = null;
+    }
+    shadow.mapSize.setScalar(size);
+    weaponKey.castShadow = enabled;
+  }
+
   function activateMap(id) {
     if (activeMap === id) return;
     if (activeMap) {
@@ -509,6 +523,8 @@ function startRange(renderer) {
     muzzleFlash.setSubway(id === 'subway');
     world.root.visible = true;
     daylight.setCity(world);
+    subwayWeaponLighting.setMap(world);
+    applyWeaponShadowQuality();
   }
 
   function startSession(nextMode) {
@@ -832,11 +848,7 @@ function startRange(renderer) {
       daylight.setQuality(preset);
       frameEffects.setQuality(preset);
       muzzleFlash.setShadowEnabled(preset.hdr);
-      weaponKey.castShadow = preset.hdr;
-      if (!weaponKey.castShadow && weaponKey.shadow.map) {
-        weaponKey.shadow.map.dispose();
-        weaponKey.shadow.map = null;
-      }
+      applyWeaponShadowQuality();
       nextSunShadowUpdate = 0;
       renderer.shadowMap.needsUpdate = true;
       resize();
@@ -882,18 +894,18 @@ function startRange(renderer) {
     if (started) {
       const blurWeapon = frameEffects.beginWeapon(aimAmount);
       if (maps[activeMap].world.indoor) {
-        weaponKey.position.set(-0.8, 1.5, 0.6);
-        weaponKey.intensity = 0.95;
+        subwayWeaponLighting.update();
       } else {
         viewToLocal.copy(viewCamera.quaternion).invert();
         weaponKey.position.copy(daylight.sunDirection).applyQuaternion(viewToLocal)
           .multiplyScalar(2.2).add(weaponKey.target.position);
+        weaponKey.color.setHex(0xfff2de);
         weaponKey.intensity = 0.72;
+        weaponKey.visible = true;
       }
-      weaponKey.visible = true;
       // Update the small weapon shadow map without rendering the city depth again.
-      weaponKey.shadow.needsUpdate = weaponKey.castShadow;
-      renderer.shadowMap.needsUpdate = weaponKey.castShadow;
+      weaponKey.shadow.needsUpdate = weaponKey.visible && weaponKey.castShadow;
+      renderer.shadowMap.needsUpdate = weaponKey.shadow.needsUpdate;
       try {
         muzzleFlash.setViewPass(true);
         renderer.render(scene, viewCamera);
