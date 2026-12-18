@@ -73,7 +73,7 @@ function startRange(renderer) {
   const loadWeapons = createWeaponLoader(viewCamera, Math.min(anisotropy, 16));
   const muzzleFlash = createMuzzleFlash(scene, viewLayer);
   const frameEffects = createFrameEffects(renderer);
-  const daylight = createDaylight(renderer, scene, camera, viewLayer, () => {}, frameEffects.hdrAvailable);
+  const daylight = createDaylight(renderer, scene, camera, viewLayer, () => {});
 
   renderer.setClearColor(0x151515);
   renderer.autoClear = false;
@@ -706,6 +706,7 @@ function startRange(renderer) {
     const selected = maps[id];
     if (selected.loading || selected.game) return selected.loading;
     selected.error = undefined;
+    if (id === 'subway') void daylight.preloadSubwayEnvironment();
     selected.loading = import('./survival.js').then(({ loadSurvivalAssets, createMapSurvival }) => {
       survivalAssets ??= loadSurvivalAssets({
         audio, anisotropy: cityAnisotropy, prepareActor: daylight.prepareActor,
@@ -854,7 +855,6 @@ function startRange(renderer) {
     viewCamera.position.copy(camera.position);
     viewCamera.quaternion.copy(camera.quaternion);
     muzzleFlash.update(now, viewCamera, active);
-    daylight.updateEnvironment();
     daylight.renderAtmosphere();
     if (renderer.shadowMap.needsUpdate || (active && now >= nextSunShadowUpdate)) {
       daylight.markWorldShadow();
@@ -877,9 +877,15 @@ function startRange(renderer) {
 
     if (started) {
       const blurWeapon = frameEffects.beginWeapon(aimAmount);
-      viewToLocal.copy(viewCamera.quaternion).invert();
-      weaponKey.position.copy(daylight.sunDirection).applyQuaternion(viewToLocal)
-        .multiplyScalar(2.2).add(weaponKey.target.position);
+      if (maps[activeMap].world.indoor) {
+        weaponKey.position.set(-0.8, 1.5, 0.6);
+        weaponKey.intensity = 0.95;
+      } else {
+        viewToLocal.copy(viewCamera.quaternion).invert();
+        weaponKey.position.copy(daylight.sunDirection).applyQuaternion(viewToLocal)
+          .multiplyScalar(2.2).add(weaponKey.target.position);
+        weaponKey.intensity = 0.72;
+      }
       weaponKey.visible = true;
       // Update the small weapon shadow map without rendering the city depth again.
       weaponKey.shadow.needsUpdate = weaponKey.castShadow;

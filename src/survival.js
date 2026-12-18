@@ -3,6 +3,7 @@ import { loadZombieAssets } from './zombie-assets.js';
 import { createZombieNavigation, dropPosition } from './zombie-navigation.js';
 import { createLandingDust } from './zombie-dust.js';
 import { createZombieBlood } from './zombie-blood.js';
+import { createZombieContactShadow } from './zombie-contact-shadow.js';
 import { createFootsteps } from './footstep-audio.js';
 import scaryOne from '../sounds/zombies/scary_zombie_noise.mp3?url';
 import scaryTwo from '../sounds/zombies/scary_zombie_noise_2.mp3?url';
@@ -105,8 +106,13 @@ export function createSurvival(scene, city, navigation, assets, audio) {
     nextSpawn = 0.28;
   }
 
+  function disposeZombie(zombie) {
+    zombie.contactShadow?.dispose();
+    zombie.actor.dispose();
+  }
+
   function reset() {
-    for (const zombie of new Set([...zombies, ...corpses])) zombie.actor.dispose();
+    for (const zombie of new Set([...zombies, ...corpses])) disposeZombie(zombie);
     zombies.length = corpses.length = queued.length = 0;
     reserved.clear();
     dust.clear();
@@ -193,6 +199,7 @@ export function createSurvival(scene, city, navigation, assets, audio) {
     actor.root.position.copy(lane.staging);
     actor.root.rotation.y = zombie.facing;
     scene.add(actor.root);
+    if (city.indoor) zombie.contactShadow = createZombieContactShadow(scene, city.collision);
     actor.play('run', { fade: 0 });
     playVoice(zombie, eye, false, 1.15);
     zombies.push(zombie);
@@ -443,7 +450,10 @@ export function createSurvival(scene, city, navigation, assets, audio) {
         nextSpawn = spawn(feet, eye) ? Math.max(0.68, 1.65 - wave * 0.13) : 0.32;
       }
     }
-    for (const zombie of zombies) updateZombie(zombie, dt, feet, eye);
+    for (const zombie of zombies) {
+      updateZombie(zombie, dt, feet, eye);
+      zombie.contactShadow?.update(zombie.actor.root.position);
+    }
     for (let i = zombies.length - 1; i >= 0; i--) if (zombies[i].state === 'dead') zombies.splice(i, 1);
     for (let i = corpses.length - 1; i >= 0; i--) {
       const corpse = corpses[i];
@@ -452,10 +462,11 @@ export function createSurvival(scene, city, navigation, assets, audio) {
       corpse.time += dt;
       const fade = (corpse.time - corpse.deathDuration) / corpseFadeTime;
       if (fade >= 1) {
-        corpse.actor.dispose();
+        disposeZombie(corpse);
         corpses.splice(i, 1);
       } else if (fade > 0) {
         corpse.actor.fade(1 - fade);
+        corpse.contactShadow?.fade(1 - fade);
       }
     }
     if (!rest && !queued.length && !zombies.length && health > 0) {

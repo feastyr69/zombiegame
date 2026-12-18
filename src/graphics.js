@@ -1,12 +1,12 @@
 export const graphicsPresets = {
   balanced: {
     description: 'Detailed shadows and reflections with adaptive resolution.',
-    pixelRatioCap: 1, scales: [0.8, 0.75, 0.67], shadowSize: 2048, shadowInterval: 1000 / 30, aoDivisor: 3,
+    pixelRatioCap: 1, scales: [0.8, 0.75, 0.67], shadowSize: 2048, subwayShadowSize: 512, shadowInterval: 1000 / 30, aoDivisor: 3,
     hdr: true, samples: 4,
   },
   performance: {
     description: 'Lower resolution and simpler blur with the same wide-angle optics.',
-    pixelRatioCap: 1, scales: [0.65], shadowSize: 1024, shadowInterval: 1000 / 15, aoDivisor: 0,
+    pixelRatioCap: 1, scales: [0.65], shadowSize: 1024, subwayShadowSize: 256, shadowInterval: 1000 / 15, aoDivisor: 0,
     hdr: false, samples: 0,
   },
 };
@@ -17,6 +17,7 @@ const mobilePresets = {
     ...graphicsPresets.performance,
     description: 'Higher adaptive resolution with mobile compatible effects.',
     scales: graphicsPresets.balanced.scales,
+    subwayShadowSize: graphicsPresets.balanced.subwayShadowSize,
   },
 };
 

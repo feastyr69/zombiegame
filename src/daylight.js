@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { createCityAtmosphere } from './city-atmosphere.js';
 
 const environmentUrl = new URL('../models/dikhololo_night_4k.hdr', import.meta.url).href;
+const subwayEnvironmentUrl = new URL('../models/subway.hdr', import.meta.url).href;
+const subwayEnvironmentIntensity = 0.58;
+const subwayWeaponReflection = 0.26;
 
 function makeSky(sunDirection, horizon) {
   const geometry = new THREE.SphereGeometry(1, 32, 16);
@@ -93,7 +96,7 @@ function fitShadow(sun, receivers, casters) {
   camera.updateProjectionMatrix();
 }
 
-export function createDaylight(renderer, scene, camera, viewLayer, closeControls, hdrAvailable) {
+export function createDaylight(renderer, scene, camera, viewLayer, closeControls) {
   const horizon = new THREE.Color(0x70828c);
   const atmosphere = createCityAtmosphere(renderer, camera, horizon);
   const settings = {
@@ -131,14 +134,55 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
   scene.add(sky, sun, sun.target, hemisphere);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const reflectiveMaterials = new Set();
-  const environmentMaterials = new Set();
+  const environmentMaterials = new Map();
+  const environments = new Map();
+  const environmentLoads = new Map();
   const casters = [];
   let receivers;
   let lightDistance = 100;
   let cityMaterials = [];
-  let environment;
-  let environmentReady = false;
+  let indoor = false;
+  let subwayShadowLights = [];
+  let subwayReflection;
+  let subwayShadowSize = 512;
+
+  function applyEnvironment() {
+    const url = indoor ? subwayEnvironmentUrl : environmentUrl;
+    const texture = environments.get(url)?.texture ?? null;
+    scene.environment = texture;
+    scene.environmentIntensity = indoor ? subwayEnvironmentIntensity : 1;
+    for (const [material, intensity] of environmentMaterials) {
+      material.envMapIntensity = intensity * (indoor ? subwayWeaponReflection : 1);
+      if (material.envMap === texture) continue;
+      material.envMap = texture;
+      material.needsUpdate = true;
+    }
+  }
+
+  function loadEnvironment(url, label) {
+    if (!environmentLoads.has(url)) {
+      environmentLoads.set(url, new HDRLoader().loadAsync(url).then(hdr => {
+        try {
+          environments.set(url, pmrem.fromEquirectangular(hdr));
+          applyEnvironment();
+        } finally {
+          hdr.dispose();
+        }
+      }).catch(error => {
+        console.warn(`Could not load the ${label} HDR environment map.`, error);
+      }));
+    }
+    return environmentLoads.get(url);
+  }
+
+  function resizeShadow(light, size) {
+    const { shadow } = light;
+    if (shadow.mapSize.x === size) return;
+    shadow.mapSize.setScalar(size);
+    shadow.map?.dispose();
+    shadow.map = null;
+    shadow.needsUpdate = true;
+  }
 
   function updateSun() {
     const elevation = THREE.MathUtils.degToRad(settings.sunElevation);
@@ -169,7 +213,7 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
     refreshShadow();
   });
   gui.add(settings, 'fogDensity', 0, 0.08, 0.001).name('Fog density')
-    .onChange(value => { atmosphere.fogDensity.value = value; });
+    .onChange(value => { if (!indoor) atmosphere.fogDensity.value = value; });
   gui.add(settings, 'ambientOcclusion', 0, 1, 0.01).name('Ambient occlusion')
     .onChange(atmosphere.setOcclusionStrength);
   gui.add(settings, 'exposure', 0.1, 2.5, 0.01).name('Exposure').onChange(value => { renderer.toneMappingExposure = value; });
@@ -178,27 +222,31 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
   });
   gui.add({ done: closeControls }, 'done').name('Done');
 
-  new RGBELoader().loadAsync(environmentUrl).then(hdr => {
-    const next = pmrem.fromEquirectangular(hdr);
-    hdr.dispose();
-    environment?.dispose();
-    environment = next;
-    scene.environment = environment.texture;
-    environmentReady = true;
-    for (const material of environmentMaterials) {
-      material.envMap = environment.texture;
-      material.needsUpdate = true;
-    }
-  }).catch(error => {
-    console.warn('Could not load the HDR environment map.', error);
-  });
+  void loadEnvironment(environmentUrl, 'city');
 
   return {
     gui,
-    setCity({ model, root, bounds, materials, spawn }) {
+    preloadSubwayEnvironment() { return loadEnvironment(subwayEnvironmentUrl, 'subway'); },
+    setCity({ model, root, bounds, materials, spawn, indoor: isIndoor = false, shadowLights = [], reflection }) {
+      indoor = isIndoor;
+      sky.visible = sun.visible = hemisphere.visible = !indoor;
+      // A scene background would also clear the world during the weapon render pass.
+      renderer.setClearColor(indoor ? 0x07090c : 0x151515);
+      atmosphere.fogDensity.value = indoor ? 0 : settings.fogDensity;
+      applyEnvironment();
       cityMaterials = materials;
       casters.length = 0;
       atmosphere.setCity(spawn.y, root);
+      subwayShadowLights = shadowLights;
+      subwayReflection = reflection;
+      if (indoor) {
+        receivers = undefined;
+        void loadEnvironment(subwayEnvironmentUrl, 'subway');
+        for (const light of subwayShadowLights) resizeShadow(light, subwayShadowSize);
+        subwayReflection?.setQuality(renderer, subwayShadowSize);
+        refreshShadow();
+        return;
+      }
       const modelBounds = new THREE.Box3().setFromObject(model);
       receivers = new THREE.Box3(
         new THREE.Vector3(bounds.left, modelBounds.min.y, bounds.back),
@@ -215,33 +263,30 @@ export function createDaylight(renderer, scene, camera, viewLayer, closeControls
     },
     setQuality(quality) {
       atmosphere.setQuality(quality.aoDivisor);
-      const size = Math.min(quality.shadowSize, renderer.capabilities.maxTextureSize);
-      if (sun.shadow.mapSize.x === size) return;
-      sun.shadow.mapSize.setScalar(size);
-      sun.shadow.map?.dispose();
-      sun.shadow.map = null;
+      const maxSize = renderer.capabilities.maxTextureSize;
+      resizeShadow(sun, Math.min(quality.shadowSize, maxSize));
+      subwayShadowSize = Math.min(quality.subwayShadowSize, maxSize);
+      for (const light of subwayShadowLights) resizeShadow(light, subwayShadowSize);
+      subwayReflection?.setQuality(renderer, subwayShadowSize);
       refreshShadow();
     },
     prepareActor: atmosphere.prepareActor,
     sunDirection,
-    markWorldShadow() { sun.shadow.needsUpdate = true; },
+    markWorldShadow() {
+      if (indoor) {
+        for (const light of subwayShadowLights) light.shadow.needsUpdate = true;
+      } else {
+        sun.shadow.needsUpdate = true;
+      }
+    },
     renderAtmosphere: atmosphere.render,
     setWeapons(weapons) {
       for (const weapon of weapons) {
-        for (const material of weapon.environmentMaterials) {
-          environmentMaterials.add(material);
-          material.envMap = environment?.texture ?? null;
-          material.needsUpdate = true;
-        }
-        for (const material of weapon.reflectiveMaterials) {
-          reflectiveMaterials.add(material);
-          material.envMap = environment?.texture ?? null;
-          material.needsUpdate = true;
+        for (const material of [...weapon.environmentMaterials, ...weapon.reflectiveMaterials]) {
+          if (!environmentMaterials.has(material)) environmentMaterials.set(material, material.envMapIntensity);
         }
       }
-    },
-    updateEnvironment() {
-      if (!environmentReady) return;
+      applyEnvironment();
     },
   };
 }
